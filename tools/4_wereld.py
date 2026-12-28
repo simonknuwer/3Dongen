@@ -25,6 +25,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 
 from bronnen import hoogteligging, lees_bgt
 from gebied import OORSPRONG, OUT, RAW, VAK, vakken
+import huizen
 from wegbeeld import chm as luchthoogte
 from wegbeeld import monster, roodheid
 
@@ -327,7 +328,7 @@ STEEN = {
     "bedrijf": [(168, 172, 174), (136, 142, 148), (196, 198, 196), (110, 118, 128), (150, 144, 134)],
     "schuur": [(96, 82, 66), (120, 98, 76), (74, 68, 60), (136, 120, 100), (140, 90, 70)],
 }
-SCHUUR, WONING, BEDRIJF, KANTOOR, WINKEL, KAS = range(6)
+SCHUUR, WONING, BEDRIJF, KANTOOR, WINKEL, KAS, KALEMUUR, DAKKAPEL = range(8)
 
 
 def pandsoort(b, opp, glas):
@@ -392,6 +393,9 @@ def bouw_panden(x, y, cx, cy, foto):
         straat = adres[0] if adres else str(int(v[0, 0]) // 60)
         z2 = np.random.default_rng(abs(hash_tekst(f"{straat}{jaar}")))
         steen = np.array(STEEN[groep][z2.integers(len(STEEN[groep]))], float)
+        detail = W["huizen"].get(pid)  # hiervan staan dak, voortuin en voorgevel in huizen.json
+        if detail:
+            steen = np.array(huizen.GEVELSTEEN, float)
         steen = np.clip(steen * z.uniform(0.96, 1.04), 0, 255).astype(np.uint8)
         dk = dak[nr] if dak[nr][0] >= 0 else np.array([95, 80, 72.0])
         dk = np.clip((dk - 100) * 1.1 + 96, 25, 235).astype(np.uint8)
@@ -425,6 +429,9 @@ def bouw_panden(x, y, cx, cy, foto):
                     q = np.cross(pts[t[:, 1]] - pts[t[:, 0]], pts[t[:, 2]] - pts[t[:, 0]]) @ nrm
                     t = np.where(q[:, None] < 0, t[:, ::-1], t)
                     muur = soortvlak != "RoofSurface"
+                    if detail and not muur:
+                        continue
+                    wand = soort
                     if muur:
                         langs = np.array([-nrm[1], nrm[0]])
                         lm = np.linalg.norm(langs)
@@ -434,6 +441,11 @@ def bouw_panden(x, y, cx, cy, foto):
                         u0 = u.min()
                         u, lang = u - u0, u.max() - u0
                         kleur = steen
+                        onder, boven_ = pts[:, 2].min() - basis, pts[:, 2].max() - basis
+                        if soort == WONING and onder > 3 and boven_ - onder > 0.8:
+                            wand = DAKKAPEL
+                        elif detail and detail[1] and nrm[:2] @ detail[0] > 0.9 and onder < 1:
+                            wand = KALEMUUR
                     else:
                         # Dak: u langs de helling, voor de rijen pannen; lang = 0 bij plat dak.
                         helling = math.hypot(nrm[0], nrm[1])
@@ -451,7 +463,7 @@ def bouw_panden(x, y, cx, cy, foto):
                         laag = zz < basis + 0.15
                         zz[laag] = np.minimum(zz[laag], grond) - 0.25
                     P.append(np.column_stack([(pts[:, 0] - cx) * 50, zz * 50, (cy - pts[:, 1]) * 50,
-                                              np.full(len(pts), soort + (8 if muur else 0))]))
+                                              np.full(len(pts), wand + (8 if muur else 0))]))
                     U.append(np.column_stack([u * 100, np.full(len(pts), lang * 100),
                                               np.full(len(pts), max(basis, grond) * 50), np.full(len(pts), goot * 100)]))
                     k = np.empty((len(pts), 4), np.uint8)
@@ -856,6 +868,8 @@ def bouw_vak(xy):
         bp = np.zeros((0, 6), np.int16)
     hard = [g for g, m, k, *_ in stukken if k in (RIJBAAN, FIETSPAD, PARKEER, STOEP) and _[-1] == 0 and not g.is_empty]
     fijnpand = np.repeat(np.repeat(nd.binary_dilation(pandmask, iterations=1)[10:-10, 10:-10], 2, 0), 2, 1)
+    if W["voortuin"].intersects(vak):
+        hard.append(W["voortuin"])
     hp, hi = heg_net(bouw_hagen(x, y, foto, hard, fijnpand), cx, cy)
 
     # Straatmeubilair
@@ -957,6 +971,7 @@ def main():
     W.update(bag=bag, vbo=vbo)
     W["pandraster"] = rasterize([(g, 1) for g in panden], R.vorm, transform=R.tf, dtype=np.uint8, all_touched=True).astype(bool)
 
+    W["huizen"], W["voortuin"] = huizen.bouw(W, hoogte, driehoeken)
     bomen = bomenlijst()
     W["fietsrood"] = fietspadkleur(vlakken)
     W.update(bgtbomen=bomen, boomboom=shapely.STRtree([b[0] for b in bomen]))

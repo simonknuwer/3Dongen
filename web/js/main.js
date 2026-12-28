@@ -1,4 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
+import { Huizen } from './huizen.js';
+import { Gevels } from './gevels.js';
 import { Wereld } from './wereld.js';
 import { Speler, hoekverschil } from './speler.js';
 import { Net, Verkeer } from './verkeer.js';
@@ -30,7 +32,7 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, .15
 const maat = () => { renderer.setPixelRatio(schaal); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = innerWidth < innerHeight ? 74 : 62; if (tast && innerWidth < innerHeight) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * .13, innerWidth, innerHeight); else camera.clearViewOffset(); camera.updateProjectionMatrix(); };
 addEventListener('resize', maat); maat();
 
-const wereld = new Wereld(scene), hemel = new Hemel(scene, renderer), speler = new Speler(scene, wereld), geluid = new Geluid();
+const huizen = new Huizen(), gevels = new Gevels(), wereld = new Wereld(scene), hemel = new Hemel(scene, renderer), speler = new Speler(scene, wereld), geluid = new Geluid();
 if (tast) { wereld.straal = { vol: 380, ver: 900 }; hemel.schaduw(1024, 70); }
 let net, verkeer, ov, adressen, meerijden = null;
 
@@ -211,7 +213,7 @@ export function stap(dt) {
     if (speler.camera === 1) { camera.position.set(P.x + c * 5.4, P.y + 2.1, P.z + s * 5.4); camera.lookAt(camera.position.x + Math.cos(h) * 10, camera.position.y - .6 + speler.kijk.v * 8, camera.position.z - Math.sin(h) * 10); }
     else { const R = speler.camera ? 60 : 16; camera.position.set(P.x - Math.cos(h) * R, P.y + (speler.camera ? 60 : 6.5) - speler.kijk.v * 8, P.z + Math.sin(h) * R); camera.lookAt(P.x, P.y + 2, P.z); }
   }
-  wereld.update(P.x, P.z); wereld.valPalen(dt);
+  wereld.update(P.x, P.z); huizen.update(P.x, P.z); gevels.update(P.x, P.z); wereld.valPalen(dt);
   const n = hemel.nacht; speler.nacht = n;
   // Hoeveel ramen er licht geven: 's avonds veel, na middernacht bijna niemand.
   const aan = [.05, .03, .02, .02, .03, .08, .25, .45, .4, .3, .25, .25, .25, .25, .25, .28, .4, .58, .66, .68, .66, .6, .42, .16], u0 = Math.floor(uur); gedeeld.uLicht.value = (aan[u0] + (aan[(u0 + 1) % 24] - aan[u0]) * (uur - u0)) * n;
@@ -235,7 +237,8 @@ function lus(t) {
 (async () => {
   try {
     stand(.05, 'Kaartvakken en luchtfoto halen…');
-    const [n, o, a, c] = await Promise.all([laad('data/net.json'), laad('data/ov.json'), laad('data/adressen.json'), laad('verkeer.json'), wereld.begin(f => stand(.05 + f))]);
+    const [n, o, a, c] = await Promise.all([laad('data/net.json'), laad('data/ov.json'), laad('data/adressen.json'), laad('verkeer.json'), wereld.begin(f => stand(.05 + f)), gevels.begin(scene)]);
+    await huizen.begin(scene, wereld.boom.loof);
     stand(.45, 'Verkeer en bussen op pad sturen…');
     net = new Net(n); adressen = a; verkeer = new Verkeer(scene, wereld, net, c); ov = new OV(scene, wereld, net, o); speler.opWeg = opWeg; speler.verkeer = (...a) => verkeer.botsing(...a); verkeer.bussen = () => [...ov.bussen.values()].filter(b => b.v != null); speler.neer = () => melding('Dat ging niet goed. Je hangt alweer in de lucht.');
     const img = new Image(); img.src = 'data/luchtfoto.jpg'; img.decode().then(() => kaartbeeld = img, () => {});

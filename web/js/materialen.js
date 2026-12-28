@@ -148,6 +148,8 @@ export function maakMaterialen(luchtfoto, r) {
         else if(q>.55&&abs(cx)<cw*.38&&h>goot-1.7&&h<goot-.7&&goot>3.5) raam=1.;
         else if(q>.42&&q<.55&&abs(cx)<.5&&h<2.2) deur=1.;
       } else if(k==0&&L>2.&&L<9.&&h<2.05&&hs(vec2(zaad,floor(L*4.)))<.3&&abs(u-L*.5)<.95){ deur=1.; }
+      // Dakkapel: wit boeiboord met een doorlopend raam; goot is hier de onderkant.
+      if(k==7){ float y=h-goot; c=vec3(.7,.69,.66)*mix(1.,.93+.07*step(.06,fract(u/.2)),dicht); if(L>1.2&&u>.2&&u<L-.2&&y>.35&&y<1.35){ raam=1.; float a=mod(u-.2,(L-.4)/max(1.,floor((L-.4)/.95))); id=vec2(zaad,floor(u)); if(u<.28||u>L-.28||y<.43||y>1.27||a<.06) kozijn=1.; } }
       if(k==5){ float g=step(.05,fract(u/1.6))*step(.04,fract(h/1.1)); c=mix(vec3(.8),mix(vec3(.3,.36,.34),uLucht,.45),g); gloed=uNacht*.12*g; gloedkleur=vec3(1.,.8,.55); }
       if(deur>.5) c=deurkleur(fract(sin(zaad*12.9898)*4375.85))*(.8+.2*step(.06,abs(fract(vH*1.1)-.5)));
       if(raam>.5){ float g=hs(id+.5); c=mix(glas,vec3(.5,.48,.43)*(.6+.4*sin(u*60.)),(g<.25?.45:.0)*dicht); if(hs(id*1.7+3.1)<uLicht){ gloed=.55+.45*g; gloedkleur=mix(vec3(1.,.6,.28),vec3(1.,.86,.66),hs(id+9.)); } }
