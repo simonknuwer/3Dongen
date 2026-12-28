@@ -76,6 +76,7 @@ export class Huizen {
         s.vertexShader = 'varying vec3 vW2;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW2=position;');
         s.fragmentShader = 'uniform float uNat; varying vec3 vW2; float hs2(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
           { float d=length(vViewPosition), dicht=1.-smoothstep(18.,60.,d);
+            ${dak ? '' : 'diffuseColor.rgb=pow(diffuseColor.rgb,vec3(.6))*.85;'} // schaduw uit de luchtfoto ophalen
             ${dak ? 'float r=fract(vW2.y/.2); diffuseColor.rgb*=mix(1.,.8+.3*smoothstep(0.,.35,r),dicht);' : 'float k=.75+.5*hs2(floor(vW2.xz*28.)); float k2=.86+.28*hs2(floor(vW2.xz*7.)); diffuseColor.rgb*=mix(1.,k*k2,dicht*.7);'}
             diffuseColor.rgb*=1.-uNat*.3; }`);
       };
