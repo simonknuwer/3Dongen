@@ -11,6 +11,7 @@ import sys
 import zlib
 from collections import defaultdict
 from multiprocessing import get_context
+from pathlib import Path
 
 import mapbox_earcut
 import numpy as np
@@ -328,6 +329,8 @@ STEEN = {
     "bedrijf": [(168, 172, 174), (136, 142, 148), (196, 198, 196), (110, 118, 128), (150, 144, 134)],
     "schuur": [(96, 82, 66), (120, 98, 76), (74, 68, 60), (136, 120, 100), (140, 90, 70)],
 }
+# Steenkleur uit straatfoto's (gevelfoto.py).
+GEVELKLEUR = json.loads(q.read_text()) if (q := Path(__file__).with_name("gevel_steen.json")).exists() else {}
 SCHUUR, WONING, BEDRIJF, KANTOOR, WINKEL, KAS, KALEMUUR, DAKKAPEL = range(8)
 
 
@@ -396,7 +399,11 @@ def bouw_panden(x, y, cx, cy, foto):
         detail = W["huizen"].get(pid)  # hiervan staan dak, voortuin en voorgevel in huizen.json
         if detail:
             steen = np.array(huizen.GEVELSTEEN, float)
-        steen = np.clip(steen * z.uniform(0.96, 1.04), 0, 255).astype(np.uint8)
+        if pid in GEVELKLEUR:
+            steen = np.array(GEVELKLEUR[pid], float)
+        else:
+            steen = steen * z.uniform(0.96, 1.04)
+        steen = np.clip(steen, 0, 255).astype(np.uint8)
         dk = dak[nr] if dak[nr][0] >= 0 else np.array([95, 80, 72.0])
         dk = np.clip((dk - 100) * 1.1 + 96, 25, 235).astype(np.uint8)
         basis = a.get("b3_h_maaiveld")

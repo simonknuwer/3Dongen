@@ -1,6 +1,8 @@
 """Echte gevels: projecteert straatfoto's op de muren van 3DBAG en maakt per muur een recht gevelbeeld."""
 import json
+import sys
 from collections import defaultdict
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -234,6 +236,10 @@ def gevelbeeld(m, standen, haal):
         H, B = foto.shape[:2]
         k = cv2.remap(foto, (u * B).astype(np.float32), (v * H).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
         ok = (u > 0.002) & (u < 0.998) & (v > 0.002) & (v < 0.998)
+        # Kolommen waar een ander gebouw voor staat doen niet mee.
+        stap = max(1, int(0.4 / PX))
+        zicht = [G["stad"].vrij(np.add(d["rd"], p[:2]), m["lang"] * (m["u0"] + (c + 0.5) * PX) + m["n"] * (m["diep"] + 0.3)) for c in range(0, b, stap)]
+        ok &= np.repeat(zicht, stap)[:b][None]
         w_ = cv2.remap(G["soort"](d["id"]), (u * G["soort"](d["id"]).shape[1]).astype(np.float32), (v * G["soort"](d["id"]).shape[0]).astype(np.float32), cv2.INTER_NEAREST, borderValue=255)
         # Lucht op de plek van een muur: dan klopt de stand of de muur niet.
         if ((w_ == 10) & vorm).sum() > 0.07 * max(1, (ok & vorm).sum()):
@@ -289,7 +295,7 @@ def gevelbeeld(m, standen, haal):
         return None
     K = np.stack([np.where(o[..., None], k, np.nan) for k, o in lagen])
     n = np.sum([o for _, o in lagen], 0)
-    if ((n > 0) & vorm).sum() < 0.6 * vorm.sum():
+    if ((n > 0) & vorm).sum() < 0.5 * vorm.sum():
         return None
     ruis = 1.0
     if len(lagen) > 2:
@@ -315,6 +321,10 @@ def gevelbeeld(m, standen, haal):
     som = f.sum(-1) + 1
     groen = ((2 * f[..., 1] - f[..., 0] - f[..., 2]) / som > 0.09).mean()
     # Schaduwkanten ophalen: in de wereld zorgt de zon zelf voor licht en donker.
+    # Schaduw kleurt blauw; dat blauw halveren we.
+    med = np.median(f, (0, 1)) + 1
+    if med[0] > med[2]:
+        f = f * np.array([(med[2] / med[0]) ** 0.4, 1, (med[0] / med[2]) ** 0.4])
     licht = np.median(som) / 3
     f = f * np.clip((112 / licht) ** 0.7, 1, 2)  # alleen ophalen: wit stucwerk moet wit blijven
     return np.clip(f, 0, 255).astype(np.uint8), len(lagen), float(groen), ruis
@@ -340,9 +350,14 @@ def _muur(k):
     except Exception as fout:
         print("muur", k, fout)
         return k, None
-    if o is None or o[1] < 2 or o[2] > 0.3 or (o[1] > 2 and o[3] > 0.18):
+    if o is None or o[2] > 0.3 or (o[1] > 2 and o[3] > 0.3):
         return k, None
     return k, o[0]
+
+
+def sleutel(m):
+    c = m["r"].mean(0)
+    return f"{m['pid']}_{c[0]:.0f}_{c[1]:.0f}"
 
 
 def main():
@@ -379,6 +394,31 @@ def main():
                 beelden[k] = o
             if n % 200 == 0:
                 print("muur", n, "gelukt", len(beelden), flush=True)
+    # Dubbele muren (overlap tussen kaartbladen) en, na keuring op het oog, alles wat niet in tools/gevel_ja.json staat vervallen.
+    ja = Path(__file__).with_name("gevel_ja.json")
+    ja = set(json.loads(ja.read_text())) if ja.exists() and "--keur" not in sys.argv else None
+    uniek = {}
+    for k in sorted(beelden):
+        q = sleutel(G["muren"][k][0])
+        if q not in uniek and (ja is None or q in ja):
+            uniek[q] = k
+    beelden = {k: beelden[k] for k in uniek.values()}
+    if "--keur" in sys.argv:
+        import pickle
+        (RAW / "straatfoto" / "keur.pkl").write_bytes(pickle.dumps([(sleutel(G["muren"][k][0]), len(G["muren"][k][1]), o) for k, o in sorted(beelden.items())]))
+        print(len(beelden), "ter keuring")
+        return
+    # Steenkleur per pand, zodat muren zonder foto bij de voorgevel passen. Zelfde ophaling als in web/js/gevels.js.
+    kleur = defaultdict(list)
+    for k, o in beelden.items():
+        h = o.shape[0]
+        q = o[int(h * 0.1):int(h * (0.5 if h * PX > 5 else 0.7))].reshape(-1, 3)[:, ::-1]
+        kleur[G["muren"][k][0]["pid"]].append((o.size, np.median(q, 0)))
+    steen = {}
+    for pid, l in kleur.items():
+        c = np.average([q for _, q in l], axis=0, weights=[w for w, _ in l]) / 255
+        steen[pid] = np.clip(255 * (1.4 * (c ** 2.2) ** 0.87) ** (1 / 2.2), 0, 240).round().astype(int).tolist()
+    Path(__file__).with_name("gevel_steen.json").write_text(json.dumps(steen, separators=(",", ":")))
     vakken = defaultdict(list)
     for k, o in beelden.items():
         m = G["muren"][k][0]

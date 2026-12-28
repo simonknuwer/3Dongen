@@ -26,7 +26,7 @@ export class Gevels {
       const m = new THREE.MeshLambertMaterial({ map: t, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
       m.onBeforeCompile = s => {
         s.uniforms.uNat = gedeeld.uNat;
-        s.fragmentShader = 'uniform float uNat;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb*=1.12-uNat*.2;');
+        s.fragmentShader = 'uniform float uNat;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb=min(vec3(.95),pow(diffuseColor.rgb,vec3(.87))*1.4)*(1.-uNat*.2);');
       };
       v.mesh = new THREE.Mesh(g, m); v.mesh.receiveShadow = true; v.mesh.matrixAutoUpdate = false; this.scene.add(v.mesh);
       v.laadt = false;
