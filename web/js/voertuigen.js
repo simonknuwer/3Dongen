@@ -141,7 +141,7 @@ function vorm(a, grof) {
 }
 const GEEL = '#f2c500';
 
-export const lakmat = kleur => new THREE.MeshPhongMaterial({ color: kleur, shininess: 110, specular: '#7a858d', side: THREE.DoubleSide });
+export const lakmat = kleur => new THREE.MeshPhongMaterial({ color: kleur, shininess: 110, specular: '#343a3f', side: THREE.DoubleSide });
 
 /** Bestuurbaar model met draaiende wielen. */
 export function maakAuto(a, kleur = a.kleur) {
@@ -161,7 +161,7 @@ export function autoVormen() {
     for (const w of wielen) rest.bijkleur(wielGeo(w.r, w.b, true), w.x, w.y, w.z);
     return { lak: lak.geo(), rest: rest.geo() };
   });
-  uit.lakmat = new THREE.MeshPhongMaterial({ shininess: 90, specular: '#5f6a72', side: THREE.DoubleSide });
+  uit.lakmat = new THREE.MeshPhongMaterial({ shininess: 90, specular: '#454d53', side: THREE.DoubleSide });
   return uit;
 }
 
