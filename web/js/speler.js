@@ -47,11 +47,22 @@ export class Speler {
   verplaats(dt, stralen) {
     const c = Math.cos(this.h), s = -Math.sin(this.h);
     this.x += c * this.v * dt; this.z += s * this.v * dt;
+    const wiel = this.soort !== 'voet';
     for (const [d, r] of stralen) {
+      // Borden: met de auto of fiets gaan ze om, te voet loop je ertegenaan.
+      const p = this.wereld.raakPalen(this.x + c * d, this.z + s * d, r, c * Math.sign(this.v || 1), s * Math.sign(this.v || 1), wiel && Math.abs(this.v) > (this.soort === 'auto' ? .4 : 2.2) ? Math.abs(this.v) : 0);
+      if (typeof p === 'number') { if (p) { this.v *= this.soort === 'auto' ? .88 : .35; this.klap = Math.max(this.klap || 0, .35); } }
+      else if (p) { this.x += p[0]; this.z += p[1]; if (wiel) this.v *= .5; }
+      const w = this.verkeer?.(this.x + c * d, this.z + s * d, r, c * this.v, s * this.v);
+      if (w) {
+        this.x += w.dx; this.z += w.dz; const l = Math.hypot(w.dx, w.dz) || 1, nx = w.dx / l, nz = w.dz / l, dicht = -((c * this.v - w.vx) * nx + (s * this.v - w.vz) * nz);
+        if (dicht > 0) { const kop = Math.abs(c * nx + s * nz); this.v += (c * nx + s * nz) * dicht * w.massa * 1.15; if (kop < .5) this.v *= .97; if (dicht > 1.5) this.klap = Math.max(this.klap || 0, Math.min(1, dicht / 14)); }
+        if (d && wiel) this.h += -Math.sign(d) * (w.dx * s - w.dz * c) * .1;
+      }
       const b = this.wereld.botsing(this.x + c * d, this.z + s * d, r);
       if (!b) continue;
       this.x += b[0]; this.z += b[1];
-      const l = Math.hypot(...b), tegen = -(b[0] * c + b[1] * s) / l * Math.sign(this.v);
+      const l = Math.hypot(...b) || 1, tegen = -(b[0] * c + b[1] * s) / l * Math.sign(this.v);
       if (tegen > .25) { if (Math.abs(this.v) > 4) this.klap = Math.min(1, Math.abs(this.v) / 20); this.v *= -.12 * tegen; }
       else this.v *= 1 - dt * 3;
       // Schampen draait de neus mee.

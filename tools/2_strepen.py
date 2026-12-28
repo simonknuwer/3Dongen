@@ -5,6 +5,7 @@ Elke streep is een lichte, smalle vlek op de weg. Rechthoekige vlekken worden al
 rechthoek teruggegeven; pijlen, fietssymbolen en haaientanden houden hun eigen vorm.
 """
 import json
+import pickle
 import sys
 from multiprocessing import Pool
 
@@ -181,6 +182,8 @@ def schift(wit):
         if len(b):
             dh = np.abs((H[b] - H[i] + np.pi / 2) % np.pi - np.pi / 2)
             soort = (((recht[b] == recht[i]) | (B[b] < 0.45) & (B[i] < 0.45)) & (np.abs(L[b] / L[i] - 1) < 0.35) & (np.abs(B[b] - B[i]) < 0.14) & (dh < 0.22))
+            if L[i] < 1.2 and B[i] > 0.22:  # haaientanden en blokken: de langste zijde zegt daar niets over de richting
+                soort |= (L[b] < 1.2) & (B[b] > 0.22) & (np.abs(L[b] * B[b] / (L[i] * B[i]) - 1) < 0.5) & (np.hypot(*(P[b] - P[i]).T) < 1.7)
             gelijk = soort.sum()
             v = P[b] - P[i]
             rijtje = np.sum(soort & (np.abs(-v[:, 0] * np.sin(H[i]) + v[:, 1] * np.cos(H[i])) < 0.16 + 0.03 * np.hypot(*v.T)))
@@ -192,7 +195,7 @@ def schift(wit):
             houd[i] = rijtje >= 3 if S[i] < 0.16 else (L[i] >= 2 and B[i] < 0.5 and S[i] > 0.24 and not kroon[i]) or gelijk >= (3 if kroon[i] or S[i] < 0.2 else 2)
         else:
             auto = 2.4 < L[i] < 5.6 and 1.1 < B[i] < 2.4 and S[i] > 0.3
-            houd[i] = not auto and not kroon[i] and S[i] > 0.21 and (L[i] > 3 or gelijk >= 3)
+            houd[i] = not auto and not kroon[i] and S[i] > 0.21 and (L[i] > 3 or gelijk >= (2 if L[i] < 1.2 else 3))
     # Losse symbolen (pijl, fiets) tellen alleen in de buurt van echte strepen.
     vast = cKDTree(P[houd]) if houd.any() else None
     for i in np.flatnonzero(~houd):
@@ -250,6 +253,9 @@ def main():
     with Pool(4) as pool:
         r = pool.map(verwerk, bl, chunksize=4)
     ruw = [w for a, _ in r for w in a]
+    if len(sys.argv) == 1:
+        (RAW / "cache").mkdir(exist_ok=True)
+        pickle.dump(ruw, open(RAW / "cache" / "strepen_ruw.pkl", "wb"))
     wit = schift(ruw)
     extra = vul_aan(wit)
     uit = []

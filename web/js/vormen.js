@@ -14,6 +14,8 @@ export class Bouwsel {
     for (let i = 0; i < g.attributes.position.count; i++) this.c.push(kl.r, kl.g, kl.b);
     return this;
   }
+  /** Een geometrie die zijn eigen kleuren al heeft. */
+  bijkleur(g, x, y, z) { const q = g.clone(); q.translate(x, y, z); this.p.push(...q.attributes.position.array); this.n.push(...q.attributes.normal.array); this.c.push(...q.attributes.color.array); return this; }
   doos(l, h, b, kleur, x, y, z, rz = 0, ry = 0) { return this.bij(new THREE.BoxGeometry(l, h, b), kleur, x, y, z, 0, ry, rz); }
   rol(r, h, kleur, x, y, z, rx = 0, rz = 0, r2 = r, n = 10) { return this.bij(new THREE.CylinderGeometry(r2, r, h, n), kleur, x, y, z, rx, 0, rz); }
   geo() {

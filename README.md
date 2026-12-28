@@ -22,8 +22,9 @@ Nodig: Python 3.11+ en `pip install -r tools/requirements.txt`. De stappen op vo
 | `tools/2_ov.py` | Buslijnen, haltes en ritten uit de landelijke dienstregeling |
 | `tools/2_wkd.py` | Maximumsnelheden en fietsstroken van Rijkswaterstaat |
 | `tools/2_strepen.py` | Leest wegmarkering en rood asfalt van de luchtfoto (8 cm per pixel) |
-| `tools/3_wegennet.py` | Wegennet, borden, zebra's, haaientanden, fietsstroken |
+| `tools/3_wegennet.py` | Wegennet, borden, zebra's, haaientanden, fietsstroken; `belijning.py` trekt de strepen strak in één lijn met vaste maten |
 | `tools/4_wereld.py` | Bouwt alle vakken in `web/data/vak/` |
+| `tools/5_borden.py` | Verkeersborden uit de [RVV-brochure van het ministerie](https://www.eur.nl/sites/corporate/files/Booklet_Road_traffic_signs_and_regulations_in_the_Netherlands.pdf); zelf downloaden, dan `python3 tools/5_borden.py brochure.pdf web/data` |
 
 Eén vak opnieuw: `python3 tools/4_wereld.py 123500_404000` (linksonder, RD).
 
@@ -39,11 +40,18 @@ De drukte in `web/verkeer.json` is een **schatting** per wegtype. Heb je echte t
 
 Opnieuw bouwen hoeft daarvoor niet.
 
+## Aannames
+
+- De maten van de markering staan in `MATEN` in `tools/belijning.py`. Ze zijn niet naast CROW-publicatie 207 gelegd.
+- Van 976 van de 22.302 bomen in het gebied is de soort bekend. De rest is geschat, per straat dezelfde soort.
+
 ## Bronnen
 
 - BGT, BAG, AHN, luchtfoto: PDOK / Kadaster / Beeldmateriaal.nl (CC0, CC BY 4.0)
 - 3DBAG: tudelft3d en 3DGI (CC BY 4.0)
 - Wegen en borden: © OpenStreetMap-bijdragers (ODbL)
 - Wegkenmerken (WKD): Rijkswaterstaat
+- Verkeersborden: NDW (plek), ministerie van Infrastructuur en Waterstaat (vormgeving)
+- Boomsoorten: publieke kaartlaag [Boom_Dongen](https://services.arcgis.com/emS4w7iyWEQiulAb/arcgis/rest/services/Boom_Dongen/FeatureServer), zonder vermelde licentie
 - Dienstregeling: OVapi / NDOV
 - Three.js: MIT, zie `web/vendor/LICENSE-three.txt`

@@ -193,22 +193,37 @@ function boomtextuur(kaal, naald) {
   return t;
 }
 
+// Kroonvormen naar soort. y0 en y1: waar de kroon begint en eindigt (deel van de hoogte), straal(t): breedte van onder naar boven,
+// slank: grootste kroonstraal als deel van de hoogte, kleur: tint, verzadiging, lichtheid, tak: kleur zonder blad.
+const bol = (macht = 1) => t => Math.sin(Math.PI * Math.min(.98, .06 + .9 * Math.pow(t, macht)));
+const BOOMSOORTEN = [
+  { naam: 'eik', y0: .28, y1: .93, straal: bol(.8), n: 26, kaart: .46, slank: .5, kleur: [.235, .42, .23], tak: [.8, .78, .74], stam: '#6b5a48' },
+  { naam: 'naaldboom', naald: 1, y0: .1, y1: .97, straal: t => 1.02 - t, n: 26, kaart: .42, slank: .3, kleur: [.33, .28, .15], tak: [.8, .78, .74], stam: '#6d4f3c' },
+  { naam: 'zuilboom', y0: .1, y1: .97, straal: t => Math.pow(Math.sin(Math.PI * (.08 + .88 * t)), .45), n: 22, kaart: .62, slank: .17, kleur: [.25, .44, .2], tak: [.8, .78, .72], stam: '#77695a' },
+  { naam: 'berk', y0: .24, y1: .97, straal: bol(.85), n: 18, kaart: .44, slank: .27, kleur: [.215, .5, .33], tak: [.85, .66, .6], stam: '#e9e6df' },
+  { naam: 'roodbladig', y0: .24, y1: .94, straal: bol(.85), n: 26, kaart: .46, slank: .45, kleur: [.985, .34, .13], tak: [.78, .72, .7], stam: '#6e6259' },
+  { naam: 'sierboom', y0: .3, y1: .95, straal: bol(1), n: 18, kaart: .5, slank: .42, kleur: [.21, .4, .3], tak: [.86, .72, .68], stam: '#6a4c40' },
+  { naam: 'linde', y0: .2, y1: .97, straal: bol(.62), n: 30, kaart: .45, slank: .36, kleur: [.27, .45, .21], tak: [.76, .74, .7], stam: '#6f6458' },
+  { naam: 'es', y0: .36, y1: .96, straal: bol(1.1), n: 17, kaart: .46, slank: .42, kleur: [.2, .48, .31], tak: [.84, .82, .76], stam: '#7d7264' },
+  { naam: 'wilg', y0: .14, y1: .93, straal: bol(.9), n: 26, kaart: .42, hang: 1.9, slank: .5, kleur: [.22, .26, .36], tak: [1, .86, .56], stam: '#6d6152' },
+];
+
 export function maakBomen() {
-  const vorm = (kaarten, maat) => {
-    const p = [], n = [], u = [], c = [], idx = [];
-    const vier = (q, nn, uv, k) => { const b = p.length / 3; q.forEach((v, i) => { p.push(v.x, v.y, v.z); n.push(...nn(v)); u.push(...uv[i]); c.push(k(v), k(v), k(v)); }); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); };
-    for (let i = 0; i < 5; i++) { // stam
-      const a = i / 5 * 6.283, b = (i + 1) / 5 * 6.283, P = (h, y, r) => new THREE.Vector3(Math.cos(h) * r, y, Math.sin(h) * r);
-      vier([P(b, 0, .085), P(a, 0, .085), P(a, .6, .045), P(b, .6, .045)], v => [Math.cos(a), 0, Math.sin(a)], [[.1, .02], [.2, .02], [.2, .04], [.1, .04]], () => .8);
+  const stamkleur = k => { const c = new THREE.Color(k), t = new THREE.Color('#5a4a3a'); return [c.r / t.r, c.g / t.g, c.b / t.b]; };
+  const vorm = (S, ver) => {
+    const p = [], n = [], u = [], c = [], idx = [], stam = stamkleur(S.stam), kaarten = ver ? Math.round(S.n * .3) : Math.round(S.n * 1.55), groot = S.kaart * (ver ? 1.55 : .84), dik = S.slank < .2 ? 2.2 : 1;
+    const vier = (q, nn, uv, k) => { const b = p.length / 3; q.forEach((v, i) => { p.push(v.x, v.y, v.z); n.push(...nn(v)); u.push(...uv[i]); c.push(...k(v)); }); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); };
+    const top = S.y0 + (S.y1 - S.y0) * .7, P = (h, y, r) => new THREE.Vector3(Math.cos(h) * r * dik, y, Math.sin(h) * r * dik), zij = ver ? 4 : 7;
+    for (let i = 0; i < zij; i++) {
+      const a = i / zij * 6.283, b = (i + 1) / zij * 6.283, nn = () => [Math.cos(a), 0, Math.sin(a)], uv = [[.1, .02], [.2, .02], [.2, .04], [.1, .04]];
+      vier([P(b, 0, .085), P(a, 0, .085), P(a, S.y0, .055), P(b, S.y0, .055)], nn, uv, () => stam); vier([P(b, S.y0, .055), P(a, S.y0, .055), P(a, top, .02), P(b, top, .02)], nn, uv, () => stam);
     }
-    const kern = new THREE.Vector3(0, .62, 0);
+    const H = S.y1 - S.y0, kern = new THREE.Vector3(0, S.y0 + H * .45, 0), plat = Math.min(.42, H * .55) * (S.hang || 1) * .85;
     for (let i = 0; i < kaarten; i++) {
-      const y = 1 - 2 * (i + .5) / kaarten, r = Math.sqrt(1 - y * y), a = i * 2.39996;
-      const m = new THREE.Vector3(Math.cos(a) * r * .62, .62 + y * .24, Math.sin(a) * r * .62);
-      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(toeval() * 6, toeval() * 6, toeval() * 6));
-      const h = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, t]) => { const v = new THREE.Vector3(s * maat, t * maat, 0).applyQuaternion(q); v.y *= .38; return v.add(m); });
-      vier(h, v => { const w = v.clone().sub(kern); w.y *= 2.6; w.normalize(); return [w.x, w.y * .8 + .35, w.z]; },
-        [[0, .08], [1, .08], [1, 1], [0, 1]], v => .55 + .5 * Math.min(1, Math.max(0, (v.y - .3) / .6)));
+      const t = (i + .5) / kaarten, maat = groot * (S.naald ? 1.15 - .85 * t : 1), r = Math.max(0, S.straal(t) * (.55 + .4 * ((i * .618) % 1)) - maat * .32), a = i * 2.39996;
+      const m = new THREE.Vector3(Math.cos(a) * r, S.y0 + H * t, Math.sin(a) * r), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(toeval() * 6, toeval() * 6, toeval() * 6));
+      const h = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, w]) => { const v = new THREE.Vector3(s * maat, w * maat, 0).applyQuaternion(q); v.y *= plat; v.add(m); v.y = Math.max(S.y0 - .06 * (S.hang ? 2 : 1), Math.min(1.02, v.y)); return v; });
+      vier(h, v => { const w = v.clone().sub(kern); w.y *= 1.1 / H; w.normalize(); return [w.x, w.y * .8 + .35, w.z]; }, [[0, .08], [1, .08], [1, 1], [0, 1]], v => { const k = .5 + .55 * Math.min(1, Math.max(0, (v.y - S.y0) / H * .8 + Math.hypot(v.x, v.z) * .25)); return [k, k, k]; });
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
@@ -219,8 +234,11 @@ export function maakBomen() {
     const m = new THREE.MeshLambertMaterial({ map: null, alphaTest: .42, side: THREE.DoubleSide, vertexColors: true });
     m.userData = { zomer: boomtextuur(false, naald), kaal: naald ? null : boomtextuur(true) };
     m.map = m.userData.zomer;
-    m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;'); };
+    m.onBeforeCompile = s => {
+      s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;');
+      s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\nif(uv.y<.05) vColor=color;'); // de stam houdt zijn eigen kleur
+    };
     return m;
   };
-  return { dicht: vorm(24, .5), ver: vorm(7, .85), loof: mat(false), naald: mat(true) };
+  return { soorten: BOOMSOORTEN.map(S => ({ ...S, dicht: vorm(S, false), ver: vorm(S, true) })), loof: mat(false), naald: mat(true) };
 }

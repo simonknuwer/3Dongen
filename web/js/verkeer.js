@@ -8,6 +8,9 @@ const mat4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), v3 = new THREE.Ve
 const SOORT = { auto: 1, fiets: 2, voet: 4 };
 const JASSEN = ['#2c5f8a', '#7a2e2e', '#33393f', '#c9a227', '#4d6b3c', '#8a8f94', '#b5533c', '#1f2a44', '#d8d5cc', '#5b3a66'];
 
+// Zachte ronde vlek voor koplampen en achterlichten.
+const rond = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), v = g.createRadialGradient(32, 32, 0, 32, 32, 32); v.addColorStop(0, '#fff'); v.addColorStop(.3, '#fffc'); v.addColorStop(1, '#fff0'); g.fillStyle = v; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+
 export class Net {
   constructor(d) {
     this.knopen = d.knopen; this.kanten = d.kanten; this.plekken = d.plekken;
@@ -63,10 +66,10 @@ function levend(groep, basis) {
   groep.traverse(o => {
     if (!o.isMesh) return;
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(o.matrixWorld);
-    const b = mens.benen.indexOf(o), a = groep.mens ? -1 : mens.armen.indexOf(o); o.getWorldPosition(k);
+    const been = mens.benen.includes(o.parent) ? o.parent : o, b = mens.benen.indexOf(been), a = groep.mens ? -1 : mens.armen.indexOf(o); been.getWorldPosition(k);
     const s = b >= 0 ? (b ? -1 : 1) : a >= 0 ? (a ? .8 : -.8) : 0;
     p.push(...g.attributes.position.array); n.push(...g.attributes.normal.array); c.push(...g.attributes.color.array);
-    for (let i = 0; i < g.attributes.position.count; i++) { const q = i * 3, wit = g.attributes.color.array; d.push(s * basis, k.x, k.y, wit[q] > .99 && wit[q + 1] > .99 && wit[q + 2] > .99 ? 1 : 0); }
+    for (let i = 0; i < g.attributes.position.count; i++) { const q = i * 3, wit = g.attributes.color.array; d.push(s * basis, k.x, k.y, wit[q] > .99 && wit[q + 2] > .99 ? wit[q + 1] > .99 ? 1 : .5 : 0); }
   });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('aDeel', new THREE.Float32BufferAttribute(d, 4));
   return g;
@@ -75,7 +78,7 @@ function levendMateriaal() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = s => {
     s.vertexShader = 'attribute vec4 aDeel; attribute float aFase; attribute vec3 aJas;\n' + s.vertexShader
-      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb=mix(vColor.rgb,aJas,aDeel.w);')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nif(aDeel.w>.8) vColor.rgb=aJas; else if(aDeel.w>.3) vColor.rgb=mix(vec3(.02,.025,.045),aJas.brg,.22);')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float h=sin(aFase)*aDeel.x, c=cos(h), s=sin(h); vec2 q=transformed.xy-aDeel.yz; transformed.xy=aDeel.yz+vec2(c*q.x-s*q.y,s*q.x+c*q.y); }');
   };
   return m;
@@ -90,12 +93,12 @@ export class Verkeer {
     this.autos = autoVormen();
     const inst = (g, m, n) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.castShadow = true; q.count = 0; scene.add(q); return q; };
     this.am = this.autos.map(a => ({ lak: inst(a.lak, this.autos.lakmat, 60), rest: inst(a.rest, gekleurd, 60) }));
-    const mens = maakMens('#ffffff', '#2b303a'), lm = levendMateriaal();
-    this.lm = {}; for (const [s, g, n] of [['voet', levend(mens, .5), this.max.voet], ['fiets', levend((() => { const f = maakFiets(FIETSEN[0], '#ffffff', 1); f.mens.benen.forEach(b => b.rotation.z = .75); return f; })(), .38), this.max.fiets]]) {
+    const mens = maakMens('#ffffff', '#ff00ff', 1), lm = levendMateriaal();
+    this.lm = {}; for (const [s, g, n] of [['voet', levend(mens, .5), this.max.voet], ['fiets', levend((() => { const f = maakFiets(FIETSEN[0], '#ffffff', 1, '#ff00ff'); f.mens.benen.forEach(b => { b.rotation.z = .78; b.knie.rotation.z = -.95; }); return f; })(), .38), this.max.fiets]]) {
       g.setAttribute('aFase', new THREE.InstancedBufferAttribute(new Float32Array(n), 1)); g.setAttribute('aJas', new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3));
       this.lm[s] = inst(g, lm, n); this.lm[s].castShadow = false;
     }
-    const punten = (k, m) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(600), 3)); const p = new THREE.Points(g, new THREE.PointsMaterial({ color: k, size: m, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); p.frustumCulled = false; scene.add(p); return p; };
+    const punten = (k, m) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(600), 3)); const p = new THREE.Points(g, new THREE.PointsMaterial({ color: k, size: m, map: rond, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); p.frustumCulled = false; scene.add(p); return p; };
     this.seinp = punten('#fff', .5); this.seinp.material.vertexColors = true; this.seinp.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(600), 3));
     this.voor = punten('#fff3d6', .55); this.achter = punten('#ff2a1a', .38);
   }
@@ -163,6 +166,23 @@ export class Verkeer {
     this.teken(nacht); this.tekenSeinen(tijdS, P);
   }
 
+  /** Raakt een cirkel een rijdende auto, bus, fietser of voetganger? Geeft de duw en de snelheid van de ander. */
+  botsing(x, z, r, vx, vz) {
+    let uit = null;
+    const toets = (o, L, B, massa) => {
+      const c = Math.cos(o.h), s = -Math.sin(o.h), ex = x - o.x, ez = z - o.z, half = Math.max(0, L / 2 - B), t = Math.max(-half, Math.min(half, ex * c + ez * s)), px = ex - c * t, pz = ez - s * t, e = Math.hypot(px, pz) || 1e-3, R = r + B;
+      if (e >= R) return; const nx = px / e, nz = pz / e; uit = { dx: nx * (R - e), dz: nz * (R - e), vx: c * o.v, vz: s * o.v, massa };
+      const dicht = -((vx - c * o.v) * nx + (vz - s * o.v) * nz);
+      if (dicht > .3 && o.lijf) { o.stuk = 2.5 + Math.min(4, dicht * .3); const duw = Math.min(6, dicht * (1 - massa)); o.sx = (o.sx || 0) - nx * duw; o.sz = (o.sz || 0) - nz * duw; }
+    };
+    for (const a of this.lijst) {
+      if (Math.abs(a.x - x) > 7 || Math.abs(a.z - z) > 7) continue; a.lijf = 1;
+      a.soort === 'auto' ? toets(a, a.L + .1, .88, .62) : a.soort === 'fiets' ? toets(a, 1.8, .28, .22) : toets(a, .5, .22, .12);
+    }
+    for (const b of this.bussen?.() || []) if (Math.abs(b.x - x) < 9 && Math.abs(b.z - z) < 9) toets({ x: b.x, z: b.z, h: b.h, v: b.v || 0 }, 12, 1.27, .95);
+    return uit;
+  }
+
   tekenSeinen(t, P) {
     let n = 0; const p = this.seinp.geometry.attributes.position, c = this.seinp.geometry.attributes.color;
     for (const v of this.wereld.vakken.values()) if (v.seinen?.length && v.d < 300) for (const d of v.seinen) {
@@ -205,13 +225,18 @@ export class Verkeer {
     // Intelligent Driver Model
     const A = a.soort === 'auto' ? 1.7 : 1, s0 = a.soort === 'auto' ? 1.6 : .7, ster = s0 + Math.max(0, a.v * (a.soort === 'auto' ? 1.2 : .7) + a.v * (a.v - vl) / (2 * Math.sqrt(A * 2.4)));
     a.v = Math.max(0, a.v + A * (1 - Math.pow(a.v / Math.max(.3, v0), 4) - (gat < 900 ? (ster / Math.max(.2, gat)) ** 2 : 0)) * dt * (gat < 2 ? 2 : 1));
+    if (a.stuk > 0) { a.stuk -= dt; a.v *= Math.exp(-dt * 6); } // na een tik eerst even bijkomen
     a.s += a.v * dt; a.fase += a.v * dt * (a.soort === 'voet' ? 3.7 : 1.7);
     while (a.s >= a.k.l) { a.s -= a.k.l; a.k = a.nk; a.r = a.nr; this.kiesVolgende(a); }
     a.uit += ((a.uitw || 0) - a.uit) * Math.min(1, dt * 1.4);
     const k = a.k, p = this.net.punt(k, a.r > 0 ? a.s : k.l - a.s); let o;
     if (a.soort === 'voet') { if (k.m & 4 && k.vl == null && k.vr == null) o = k.c * .8 + a.r * ((a.aard - 1) * 2); else { if (k[a.kant] == null) a.kant = a.kant === 'vl' ? 'vr' : 'vl'; o = k[a.kant] + (a.aard - 1) * 2.5; } }
     else o = this.net.baan(k, a.r, a.soort) + a.r * a.uit * 1.15;
-    const tx = p[0] + p[3] * o, tz = p[1] - p[2] * o, dx = p[2] * a.r, dz = p[3] * a.r;
+    if (a.sx || a.sz || a.ux || a.uz) { // weggeduwd: schuift uit en rijdt daarna rustig terug naar zijn strook
+      a.ux = (a.ux || 0) + (a.sx || 0) * dt; a.uz = (a.uz || 0) + (a.sz || 0) * dt; const q = Math.exp(-dt * 5); a.sx = (a.sx || 0) * q; a.sz = (a.sz || 0) * q;
+      if (!(a.stuk > 0)) { const w = Math.exp(-dt * .9); a.ux *= w; a.uz *= w; if (Math.hypot(a.ux, a.uz) < .02) a.ux = a.uz = a.sx = a.sz = 0; }
+    }
+    const tx = p[0] + p[3] * o + (a.ux || 0), tz = p[1] - p[2] * o + (a.uz || 0), dx = p[2] * a.r, dz = p[3] * a.r;
     if (a.nieuw || Math.hypot(tx - a.x, tz - a.z) > 14) { a.x = tx; a.z = tz; a.h = Math.atan2(-dz, dx); a.nieuw = false; }
     else {
       // Vloeiend langs de rijlijn: het voertuig trekt naar zijn plek toe in plaats van te springen.

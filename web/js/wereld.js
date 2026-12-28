@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { maakMaterialen, maakBomen, gedeeld, winter } from './materialen.js';
 import { Bouwsel, gekleurd } from './vormen.js';
-import { bordenGroep } from './borden.js';
+import { bordenGroep, kantel } from './borden.js';
 import { autoVormen, LAKKEN } from './voertuigen.js';
 
 const VAK = 500, N5 = 101;
@@ -115,8 +115,7 @@ export class Wereld {
   }
 
   detail(v, d) {
-    if (v.bd) { v.bd.visible = d < 170; v.bv.visible = d >= 170; }
-    if (v.nd) { v.nd.visible = d < 170; v.nv.visible = d >= 170; }
+    v.boomdicht?.forEach(m => m.visible = d < 170); v.boomver?.forEach(m => m.visible = d >= 170);
     if (v.klein) v.klein.visible = d < 330;
     if (v.heg) v.heg.visible = d < 420;
   }
@@ -136,7 +135,7 @@ export class Wereld {
     v.groep.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !o.geometry.userData.vast) o.geometry.dispose(); });
     v.gmat?.dispose(); v.foto?.dispose(); v.foto?.image?.close?.(); v.gmat = v.foto = null;
     v.groep.clear(); v.staat = 0; v.verte.visible = true;
-    v.bd = v.bv = v.nd = v.nv = v.klein = v.heg = v.botsraster = v.lampen = v.H = v.klas = v.D = v.kop = null;
+    v.boomdicht = v.boomver = v.palen = v.klein = v.heg = v.botsraster = v.lampen = v.H = v.klas = v.D = v.kop = null;
   }
 
   bouw(v, { kop, uit }, staat) {
@@ -162,7 +161,7 @@ export class Wereld {
       if (uit.hi?.length) { const [h, ib] = geo(uit.hp, null, uit.hi, .01); h.setAttribute('aAo', new THREE.InterleavedBufferAttribute(ib, 1, 3)); h.computeVertexNormals(); v.heg = zet(h, this.mat.heg, .01, true); }
       v.klein = new THREE.Group(); v.groep.add(v.klein);
       this.zetDingen(v); this.zetHekken(v); this.zetParkeer(v);
-      const b = bordenGroep(kop.borden, v.x, v.z); if (b) v.klein.add(b);
+      const b = bordenGroep(kop.borden, v.x, v.z); if (b) { v.klein.add(b); v.palen = b.palen; }
     }
     v.bomen = uit.bomen;
     v.groep.updateMatrixWorld(true);
@@ -170,23 +169,24 @@ export class Wereld {
   }
 
   zetBomen(v, b) {
-    const loof = [], naald = [];
-    for (let i = 0; i < b.length; i += 6) (b[i + 5] && ruis(b[i], b[i + 1]) < .7 ? naald : loof).push(i);
-    const maak = (lijst, geo, mat, sch) => {
-      if (!lijst.length) return null;
-      geo.userData.vast = true;
-      const m = new THREE.InstancedMesh(geo, mat, lijst.length);
-      lijst.forEach((i, j) => {
-        const r = b[i + 4] * .01, h = b[i + 3] * .01, k = ruis(b[i], b[i + 2]);
-        mat4.compose(v3.set(b[i] * .01, b[i + 1] * .01 - .05, b[i + 2] * .01), q4.setFromAxisAngle(op, k * 6.28), s3.set(r, h, r));
-        m.setMatrixAt(j, mat4);
-        m.setColorAt(j, mat === this.boom.naald ? kleur.setRGB(.16 + k * .06, .26 + k * .08, .16) : this.bladeren ? kleur.setHSL(.23 + k * .05, .42 + k * .14, .22 + k * .09) : kleur.setRGB(.8 + k * .3, .78 + k * .25, .74 + k * .2));
-      });
-      m.castShadow = sch; m.receiveShadow = false; m.computeBoundingSphere(); v.groep.add(m);
-      return m;
-    };
-    v.bd = maak(loof, this.boom.dicht, this.boom.loof, true); v.bv = maak(loof, this.boom.ver, this.boom.loof, false);
-    v.nd = maak(naald, this.boom.dicht, this.boom.naald, true); v.nv = maak(naald, this.boom.ver, this.boom.naald, false);
+    const per = this.boom.soorten.map(() => []);
+    for (let i = 0; i < b.length; i += 6) per[b[i + 5]]?.push(i);
+    v.boomdicht = []; v.boomver = [];
+    per.forEach((lijst, soort) => {
+      if (!lijst.length) return;
+      const S = this.boom.soorten[soort], mat = S.naald ? this.boom.naald : this.boom.loof;
+      for (const [geo, bak, sch] of [[S.dicht, v.boomdicht, true], [S.ver, v.boomver, false]]) {
+        geo.userData.vast = true;
+        const m = new THREE.InstancedMesh(geo, mat, lijst.length);
+        lijst.forEach((i, j) => {
+          const h = b[i + 3] * .01, r = Math.min(b[i + 4] * .01, h * S.slank), k = ruis(b[i], b[i + 2]), k2 = ruis(b[i + 2], b[i]);
+          m.setMatrixAt(j, mat4.compose(v3.set(b[i] * .01, b[i + 1] * .01 - .05, b[i + 2] * .01), q4.setFromAxisAngle(op, k * 6.28), s3.set(r * (.92 + k2 * .16), h, r * (1.08 - k2 * .16))));
+          const [H, V, L] = S.kleur;
+          m.setColorAt(j, S.naald || this.bladeren ? kleur.setHSL(H + (k - .5) * .03, V + k2 * .1, L + (k - .5) * .07) : kleur.setRGB(S.tak[0] + k * .2, S.tak[1] + k * .2, S.tak[2] + k * .18));
+        });
+        m.castShadow = sch; m.receiveShadow = false; m.computeBoundingSphere(); v.groep.add(m); bak.push(m);
+      }
+    });
   }
 
   seizoen(maand) {
@@ -195,7 +195,7 @@ export class Wereld {
     if (blad === this.bladeren) return;
     this.bladeren = blad;
     this.boom.loof.map = blad ? this.boom.loof.userData.zomer : this.boom.loof.userData.kaal; this.boom.loof.alphaTest = blad ? .42 : .3; this.boom.loof.needsUpdate = true;
-    for (const v of this.vakken.values()) if (v.staat) { for (const m of [v.bd, v.bv, v.nd, v.nv]) if (m) { v.groep.remove(m); m.dispose(); } this.zetBomen(v, v.bomen); v.groep.updateMatrixWorld(true); this.detail(v, v.d); }
+    for (const v of this.vakken.values()) if (v.staat) { for (const m of [...v.boomdicht, ...v.boomver]) { v.groep.remove(m); m.dispose(); } this.zetBomen(v, v.bomen); v.groep.updateMatrixWorld(true); this.detail(v, v.d); }
   }
 
   zetDingen(v) {
@@ -263,7 +263,7 @@ export class Wereld {
       geo.userData.vast = true;
       const m = new THREE.InstancedMesh(geo, mat, l.length);
       l.forEach((d, i) => { m.setMatrixAt(i, mat4.compose(v3.set(d[0] - v.x, d[1], d[2] - v.z), q4.setFromAxisAngle(op, d[3]), s3.set(1, 1, 1))); if (lak) m.setColorAt(i, kleur.set(LAKKEN[(d[4] * 7 + (d[0] | 0) * 3 + 9999) % LAKKEN.length])); });
-      m.castShadow = true; m.receiveShadow = true; m.computeBoundingSphere(); v.pgroep.add(m);
+      m.castShadow = !!lak; m.receiveShadow = !!lak; m.computeBoundingSphere(); v.pgroep.add(m);
     } });
     v.klein.add(v.pgroep); v.botsraster = null;
   }
@@ -296,6 +296,22 @@ export class Wereld {
       for (const [x, z, a] of v.geparkeerd || []) { const c = Math.cos(a), s = -Math.sin(a), q = [[2.1, .85], [2.1, -.85], [-2.1, -.85], [-2.1, .85]].map(([l, b]) => [x + c * l - s * b, z + s * l + c * b]); q.forEach((p, i) => { const r = q[(i + 1) % 4]; lijn(p[0], p[1], r[0], r[1]); }); }
     }
     return R;
+  }
+
+  /** Borden en haltepalen geven allemaal mee: wie erin rijdt, legt ze om. Te voet loop je ertegenaan. */
+  raakPalen(x, z, r, dx, dz, omver) {
+    const v = this.vakOp(x, z); let duw = null, n = 0;
+    for (const l of [v?.palen, this.haltes]) if (l) for (const q of l) {
+      if (q.om) continue; const ex = x - q.x, ez = z - q.z, e = Math.hypot(ex, ez), R = r + .04;
+      if (e >= R) continue;
+      if (omver) { q.om = 1; q.hoek = 0; q.snel = 2.5 + omver * .25; q.dx = dx; q.dz = dz; (this.vallend ??= new Set()).add(q); n++; }
+      else if (e > 1e-3) duw = [ex / e * (R - e), ez / e * (R - e)];
+    }
+    return n || duw;
+  }
+  valPalen(dt) {
+    if (!this.vallend?.size) return;
+    for (const q of this.vallend) { q.snel += dt * 9 * Math.sin(q.hoek + .15); q.hoek = Math.min(1.5, q.hoek + q.snel * dt); kantel(q, q.hoek); if (q.hoek >= 1.5) this.vallend.delete(q); }
   }
 
   /** Duwt een cirkel uit muren, hekken en palen. Geeft [dx, dz] of null. */

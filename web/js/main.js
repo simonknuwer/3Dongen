@@ -27,7 +27,7 @@ let schaal = Math.min(devicePixelRatio, tast ? 1.5 : 1.75);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, .15, 14000);
-const maat = () => { renderer.setPixelRatio(schaal); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = innerWidth < innerHeight ? 74 : 62; camera.updateProjectionMatrix(); };
+const maat = () => { renderer.setPixelRatio(schaal); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = innerWidth < innerHeight ? 74 : 62; if (tast && innerWidth < innerHeight) camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * .13, innerWidth, innerHeight); else camera.clearViewOffset(); camera.updateProjectionMatrix(); };
 addEventListener('resize', maat); maat();
 
 const wereld = new Wereld(scene), hemel = new Hemel(scene, renderer), speler = new Speler(scene, wereld), geluid = new Geluid();
@@ -38,7 +38,7 @@ const laad = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u
 const stand = (f, t) => { $('laadbalk').style.width = f * 100 + '%'; if (t) $('laadtekst').textContent = t; };
 
 // --- invoer --------------------------------------------------------------------------
-const toets = {}, stick = { x: 0, y: 0 }, knop = {};
+const toets = {}, stick = { x: 0, y: 0 }, knop = {}, pedaal = { gas: 0, rem: 0, stuur: 0 };
 const typt = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range' && document.activeElement.type !== 'checkbox';
 addEventListener('keydown', e => {
   if (typt()) { if (e.key === 'Escape') document.activeElement.blur(); return; }
@@ -53,11 +53,13 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { toets[e.code] = 0; });
 addEventListener('blur', () => { for (const k in toets) toets[k] = 0; });
+const rijdt = () => speler.soort === 'auto' || speler.soort === 'fiets';
 const invoer = () => {
   const as = (a, b) => (a ? 1 : 0) - (b ? 1 : 0), klem = x => Math.max(-1, Math.min(1, x));
-  let g = as(toets.KeyW || toets.ArrowUp, toets.KeyS || toets.ArrowDown) + stick.y, s = as(toets.KeyA || toets.ArrowLeft, toets.KeyD || toets.ArrowRight) - stick.x;
+  let g = as(toets.KeyW || toets.ArrowUp, toets.KeyS || toets.ArrowDown) + stick.y, s = as(toets.KeyA || toets.ArrowLeft, toets.KeyD || toets.ArrowRight) - stick.x - pedaal.stuur;
+  if (rijdt()) g += pedaal.rem > 0 ? -pedaal.rem : pedaal.gas;
   const pad = navigator.getGamepads?.()[0]; if (pad) { s -= Math.abs(pad.axes[0]) > .12 ? pad.axes[0] : 0; g += (pad.buttons[7]?.value || 0) - (pad.buttons[6]?.value || 0); }
-  return { gas: klem(g), stuur: klem(s), hand: !!(toets.Space || knop.hand || pad?.buttons[0]?.pressed), ren: !!(toets.ShiftLeft || toets.ShiftRight || knop.ren) };
+  return { gas: klem(g), stuur: klem(s), hand: !!(toets.Space || knop.hand || pad?.buttons[0]?.pressed), ren: !!(toets.ShiftLeft || toets.ShiftRight || knop.ren || tast && speler.soort === 'fiets' && pedaal.gas > .95) };
 };
 let sleep = null;
 const doek = $('beeld');
@@ -66,11 +68,21 @@ doek.addEventListener('pointermove', e => { if (sleep?.id !== e.pointerId) retur
 const los = e => { if (sleep?.id === e.pointerId) { if (e.type === 'pointerup' && Math.hypot(e.clientX - sleep.x0, e.clientY - sleep.y0) < 6 && performance.now() - sleep.t < 400) prik(e.clientX, e.clientY); sleep = null; } };
 doek.addEventListener('pointerup', los); doek.addEventListener('pointercancel', los);
 if (tast) {
-  $('stick').hidden = $('tast').hidden = false;
+  // Rijden zoals in een racespel: links een stuur om te slepen, rechts de pedalen; rem links van het gas.
+  const w = $('stuur'), rad = w.firstElementChild; let x0 = 0;
+  w.addEventListener('pointerdown', e => { w.setPointerCapture(e.pointerId); x0 = e.clientX; geluid.wek(); });
+  w.addEventListener('pointermove', e => { if (!w.hasPointerCapture(e.pointerId)) return; const d = Math.max(-1, Math.min(1, (e.clientX - x0) / 70)); if (Math.abs(e.clientX - x0) > 70) x0 = e.clientX - Math.sign(d) * 70; pedaal.stuur = Math.sign(d) * Math.pow(Math.abs(d), 1.4); rad.style.transform = `rotate(${d * 100}deg)`; });
+  for (const t of ['pointerup', 'pointercancel']) w.addEventListener(t, () => { pedaal.stuur = 0; rad.style.transform = ''; });
+  // Hoog op het gaspedaal drukken is vol gas, laag is rustig aan.
+  for (const p of ['gas', 'rem']) { const b = $('p' + p), druk = e => { const r = b.getBoundingClientRect(), h = 1 - (e.clientY - r.top) / r.height; pedaal[p] = p === 'rem' ? 1 : Math.max(.45, Math.min(1, .45 + h * .85)); b.style.setProperty('--druk', pedaal[p]); b.classList.add('in'); };
+    b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); druk(e); geluid.wek(); }); b.addEventListener('pointermove', e => { if (b.hasPointerCapture(e.pointerId)) druk(e); });
+    for (const t of ['pointerup', 'pointercancel']) b.addEventListener(t, () => { pedaal[p] = 0; b.classList.remove('in'); }); }
+  $('toeter').onclick = () => geluid.toeter();
+  addEventListener('contextmenu', e => e.preventDefault());
   const s = $('stick'), zet = e => { const r = s.getBoundingClientRect(), x = (e.clientX - r.left - r.width / 2) / 48, y = (e.clientY - r.top - r.height / 2) / 48, l = Math.max(1, Math.hypot(x, y)); stick.x = Math.abs(x / l) < .12 ? 0 : x / l; stick.y = Math.abs(y / l) < .12 ? 0 : -y / l; s.firstElementChild.style.transform = `translate(${x / l * 40}px,${y / l * 40}px)`; };
   s.addEventListener('pointerdown', e => { s.setPointerCapture(e.pointerId); zet(e); geluid.wek(); }); s.addEventListener('pointermove', e => { if (s.hasPointerCapture(e.pointerId)) zet(e); });
   for (const t of ['pointerup', 'pointercancel']) s.addEventListener(t, () => { stick.x = stick.y = 0; s.firstElementChild.style.transform = ''; });
-  document.querySelectorAll('#tast button').forEach(b => { b.addEventListener('pointerdown', () => { knop[b.dataset.t] = 1; if (b.dataset.t === 'ren' && speler.soort === 'auto') geluid.toeter(); }); for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => knop[b.dataset.t] = 0); });
+  document.querySelectorAll('#tast button').forEach(b => { b.addEventListener('pointerdown', () => { knop[b.dataset.t] = 1; }); for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => knop[b.dataset.t] = 0); });
 }
 
 // --- modi en garage -------------------------------------------------------------------
@@ -80,7 +92,7 @@ function kiesModus(k, keuze) {
   stopMee(); speler.zet(k, keuze); bewaar('modus', k); bewaar('keuze', speler.keuze);
   for (const [m] of MODI) { const b = $('m-' + m); b.setAttribute('aria-pressed', m === k); b.lastChild.textContent = m === 'auto' ? AUTOS[speler.keuze.auto].naam : m === 'fiets' ? FIETSEN[speler.keuze.fiets].naam : m === 'voet' ? 'Shift is rennen' : 'Sportvliegtuig'; }
   wereld.straal = k === 'vlieg' ? { vol: tast ? 250 : 420, ver: tast ? 1500 : 2900 } : tast ? { vol: 380, ver: 900 } : { vol: 620, ver: 1500 };
-  if (tast) { $('tast').firstElementChild.textContent = k === 'vlieg' ? 'Meer gas' : k === 'voet' ? 'Rennen' : k === 'fiets' ? 'Harder' : 'Toeter'; $('tast').lastElementChild.textContent = k === 'vlieg' ? 'Minder' : 'Rem'; }
+  if (tast) { const r = rijdt(); $('stuur').hidden = $('pedalen').hidden = $('toeter').hidden = !r; $('stick').hidden = $('tast').hidden = r; $('tast').firstElementChild.textContent = k === 'vlieg' ? 'Meer gas' : 'Rennen'; $('tast').lastElementChild.hidden = k !== 'vlieg'; $('toeter').textContent = k === 'fiets' ? 'Bel' : 'Toeter'; $('pgas').lastElementChild.textContent = k === 'fiets' ? 'Trappen' : 'Gas'; pedaal.gas = pedaal.rem = pedaal.stuur = stick.x = stick.y = 0; }
   vulGarage();
 }
 function vulGarage() {
@@ -96,7 +108,7 @@ let open = null;
 function paneel(p) { open = open === p ? null : p; for (const k in PANELEN) { $('p-' + k).hidden = k !== open; if (PANELEN[k]) $(PANELEN[k]).setAttribute('aria-expanded', k === open); } if (open === 'zoek' && !tast) $('zoek').focus(); if (open === 'bus') toonBussen(); if (open === 'tijd') toonTijd(true); }
 for (const k in PANELEN) if (PANELEN[k]) $(PANELEN[k]).onclick = () => paneel(k);
 let mt; function melding(t) { $('melding').textContent = t; $('melding').classList.add('aan'); clearTimeout(mt); mt = setTimeout(() => $('melding').classList.remove('aan'), 2200); }
-$('toetsen').replaceChildren(...(tast ? [['Stick', 'rijden, lopen, sturen'], ['Slepen', 'rondkijken'], ['Tik', 'pand bekijken']] : [['W A S D', 'rijden, of de pijltjes'], ['Spatie', 'handrem, of minder gas in de lucht'], ['Shift', 'rennen, sprinten, meer gas in de lucht'], ['1 2 3 4', 'auto, fiets, lopen, vliegen'], ['C', 'andere camera'], ['G', 'garage'], ['R', 'terug op de weg'], ['H', 'toeter of bel'], ['M', 'geluid aan of uit'], ['Slepen', 'rondkijken']]).flatMap(([a, b]) => [el('dt', a), el('dd', b)]));
+$('toetsen').replaceChildren(...(tast ? [['Stuur', 'links, sleep opzij'], ['Gas', 'rechts; hoger drukken is harder'], ['Rem', 'links van het gas; blijf drukken voor achteruit'], ['Stick', 'bij lopen en vliegen'], ['Slepen', 'rondkijken'], ['Tik', 'pand bekijken']] : [['W A S D', 'rijden, of de pijltjes'], ['Spatie', 'handrem, of minder gas in de lucht'], ['Shift', 'rennen, sprinten, meer gas in de lucht'], ['1 2 3 4', 'auto, fiets, lopen, vliegen'], ['C', 'andere camera'], ['G', 'garage'], ['R', 'terug op de weg'], ['H', 'toeter of bel'], ['M', 'geluid aan of uit'], ['Slepen', 'rondkijken']]).flatMap(([a, b]) => [el('dt', a), el('dd', b)]));
 
 // --- tijd en weer ------------------------------------------------------------------------
 const keus = (id, l, zet) => { const w = $(id), k = l.map(([v, t]) => { const b = el('button', t); b.onclick = () => { zet(v); k.forEach(q => q.setAttribute('aria-pressed', q === b)); }; w.append(b); b.v = v; return b; }); return v => k.forEach(q => q.setAttribute('aria-pressed', q.v === v)); };
@@ -199,7 +211,7 @@ export function stap(dt) {
     if (speler.camera === 1) { camera.position.set(P.x + c * 5.4, P.y + 2.1, P.z + s * 5.4); camera.lookAt(camera.position.x + Math.cos(h) * 10, camera.position.y - .6 + speler.kijk.v * 8, camera.position.z - Math.sin(h) * 10); }
     else { const R = speler.camera ? 60 : 16; camera.position.set(P.x - Math.cos(h) * R, P.y + (speler.camera ? 60 : 6.5) - speler.kijk.v * 8, P.z + Math.sin(h) * R); camera.lookAt(P.x, P.y + 2, P.z); }
   }
-  wereld.update(P.x, P.z);
+  wereld.update(P.x, P.z); wereld.valPalen(dt);
   const n = hemel.nacht; speler.nacht = n;
   // Hoeveel ramen er licht geven: 's avonds veel, na middernacht bijna niemand.
   const aan = [.05, .03, .02, .02, .03, .08, .25, .45, .4, .3, .25, .25, .25, .25, .25, .28, .4, .58, .66, .68, .66, .6, .42, .16], u0 = Math.floor(uur); gedeeld.uLicht.value = (aan[u0] + (aan[(u0 + 1) % 24] - aan[u0]) * (uur - u0)) * n;
@@ -225,7 +237,7 @@ function lus(t) {
     stand(.05, 'Kaartvakken en luchtfoto halen…');
     const [n, o, a, c] = await Promise.all([laad('data/net.json'), laad('data/ov.json'), laad('data/adressen.json'), laad('verkeer.json'), wereld.begin(f => stand(.05 + f))]);
     stand(.45, 'Verkeer en bussen op pad sturen…');
-    net = new Net(n); adressen = a; verkeer = new Verkeer(scene, wereld, net, c); ov = new OV(scene, wereld, net, o); speler.opWeg = opWeg; speler.neer = () => melding('Dat ging niet goed. Je hangt alweer in de lucht.');
+    net = new Net(n); adressen = a; verkeer = new Verkeer(scene, wereld, net, c); ov = new OV(scene, wereld, net, o); speler.opWeg = opWeg; speler.verkeer = (...a) => verkeer.botsing(...a); verkeer.bussen = () => [...ov.bussen.values()].filter(b => b.v != null); speler.neer = () => melding('Dat ging niet goed. Je hangt alweer in de lucht.');
     const img = new Image(); img.src = 'data/luchtfoto.jpg'; img.decode().then(() => kaartbeeld = img, () => {});
     Object.assign(speler.keuze, lees('keuze', {})); const [x, z, h] = lees('plek', [60, 40, 0]);
     if (param.has('t')) { vast(); klok.ms = Date.parse(param.get('t') + 'Z'); } if (param.has('weer')) { hemel.weer = param.get('weer'); zetWeer(hemel.weer); }

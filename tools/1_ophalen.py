@@ -20,6 +20,10 @@ waterdeel ondersteunendwaterdeel overigbouwwerk overbruggingsdeel tunneldeel kun
 gebouwinstallatie pand_nummeraanduiding weginrichtingselement_lijn openbareruimtelabel""".split()
 
 
+BOMEN = ("https://services.arcgis.com/emS4w7iyWEQiulAb/arcgis/rest/services/Boom_Dongen/FeatureServer/0/query"
+         "?where=1%3D1&outFields=IMGEO_LOKAALID,SOORTNAAM,SOORTNAAMNL&outSR=28992&resultRecordCount=2000&f=json")
+
+
 def haal(url, data=None, pogingen=5):
     for i in range(pogingen):
         try:
@@ -170,6 +174,8 @@ def main():
                if len(boom.query(box(x + a, y + b, x + a + 125, y + b + 125), predicate="intersects"))]
     draai([t for t in ((RAW / "luchtfoto_hr" / f"{x}_{y}.jpg", lambda x=x, y=y: luchtfoto_hr(x, y)) for x, y in blokken)
            if not t[0].exists()])
+    # Gemeentelijke bomenlijst met soortnamen (openbare dienst op ArcGIS Online).
+    draai([(pad, lambda: haal(BOMEN))] if not (pad := RAW / "bomen_soort.json").exists() else [])
     print("klaar")
 
 

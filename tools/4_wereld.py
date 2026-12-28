@@ -8,6 +8,7 @@ import io
 import json
 import math
 import sys
+import zlib
 from collections import defaultdict
 from multiprocessing import get_context
 
@@ -19,11 +20,13 @@ from PIL import Image
 from rasterio.features import rasterize, shapes
 from rasterio.transform import from_origin
 from scipy import ndimage as nd
+from scipy.spatial import cKDTree
 from shapely.geometry import LineString, Point, Polygon, box
 
 from bronnen import hoogteligging, lees_bgt
 from gebied import OORSPRONG, OUT, RAW, VAK, vakken
-from wegbeeld import monster
+from wegbeeld import chm as luchthoogte
+from wegbeeld import monster, roodheid
 
 OX, OY = OORSPRONG
 CEL = 10
@@ -622,6 +625,85 @@ def heg_net(hagen, cx, cy):
     return np.clip(np.round(np.concatenate(P)), -32768, 32767).astype(np.int16), np.concatenate(I).astype(np.uint32)
 
 
+# --- bomen en fietspaden --------------------------------------------------------------
+# Boomvormen: 0 eik (breed rond), 1 naaldboom, 2 zuil, 3 berk, 4 roodbladig, 5 sierboom, 6 dicht en hoog, 7 licht en open, 8 wilg
+NAALD = "Abies Picea Pinus Larix Taxus Metasequoia Cedrus Chamaecyparis Calocedrus Thuja Taxodium Sequoiadendron Juniperus Tsuga Pseudotsuga Cupressus".split()
+SIER = "Malus Prunus Pyrus Magnolia Amelanchier Crataegus Sorbus Cornus Koelreuteria Mespilus Syringa".split()
+OPEN = "Robinia Gleditsia Fraxinus Sophora Styphnolobium Ailanthus Pterocarya Ginkgo Phellodendron Juglans Populus Alnus".split()
+DICHT = "Tilia Aesculus Platanus Acer Corylus Liquidambar Liriodendron Fagus Carpinus Ulmus Catalpa Castanea".split()
+
+
+def boomvorm(naam):
+    geslacht = naam.split(" ")[0]
+    if any(k in naam for k in ("Atropunicea", "Faassen", "Crimson", "Royal Red", "Goldsworth", "Nigra'", "Purpurea", "Pissardii", "Schwedleri")):
+        return 4
+    if any(k in naam for k in ("Fastigiat", "Columnar", "Italica", "Frans Fontaine", "Chanticleer", "Koster", "Pyramidal", "Lobel")):
+        return 2
+    for lijst, v in ((NAALD, 1), (["Betula"], 3), (["Salix"], 8), (SIER, 5), (OPEN, 7), (DICHT, 6)):
+        if geslacht in lijst:
+            return v
+    return 0
+
+
+def bomenlijst():
+    """BGT-bomen met hun vorm: uit de gemeentelijke lijst, anders wat er in dezelfde straat past."""
+    bomen = [g if g.geom_type == "Point" else g.centroid for g, p in lees_bgt("vegetatieobject_punt")]
+    P = np.array([(g.x, g.y) for g in bomen])
+    bekend = [(f["geometry"]["x"], f["geometry"]["y"], boomvorm(f["attributes"]["SOORTNAAM"]))
+              for f in json.loads((RAW / "bomen_soort.json").read_text())["features"] if (f["attributes"]["SOORTNAAM"] or "").strip()]
+    K = np.array(bekend)
+    boom = cKDTree(K[:, :2])
+    d, i = boom.query(P)
+    vorm = np.where(d < 1.5, K[i, 2], -1).astype(int)
+    zeker = int((vorm >= 0).sum())
+    vorm = np.where((vorm < 0) & (d < 30), K[i, 2], vorm).astype(int)
+    aandeel = np.bincount(K[:, 2].astype(int), minlength=9) / len(K)
+    straten = [(k["n"], shapely.LineString([(a + OX, OY - b) for a, b in k["p"]]))
+               for k in json.loads((OUT / "net.json").read_text())["kanten"] if k.get("n") and len(k["p"]) > 1]
+    sboom = shapely.STRtree([l for _, l in straten])
+    pi, si = sboom.query_nearest(shapely.points(P), max_distance=25, all_matches=False)
+    straat = dict(zip(pi, si))
+    for j in np.flatnonzero(vorm < 0):
+        toeval = np.random.default_rng(zlib.crc32(straten[straat[j]][0].encode()) if j in straat else j)
+        # Per straat een of twee soorten, in de verhouding van de bomen die wel bekend zijn; verder het bosmengsel.
+        if j in straat:
+            keus = toeval.choice(9, 2, p=aandeel)
+            vorm[j] = keus[0] if (j * 7919) % 10 < 8 else keus[1]
+        else:
+            vorm[j] = toeval.choice([0, 3, 6, 7], p=[0.45, 0.25, 0.15, 0.15])
+    print(zeker, "bomen met soort uit de lijst van", len(bomen), "- verdeling", np.bincount(vorm, minlength=9))
+    return list(zip(bomen, vorm))
+
+
+def fietspadkleur(vlakken):
+    """Rood of grijs per fietspadvlak; kleine en onduidelijke vlakken volgen hun buren."""
+    v = [q[0] for q in vlakken if q[2] == FIETSPAD and q[5] == 0 and q[1] in (ASFALT, TEGEL)]
+    maat, score, kleur = np.array([g.area for g in v]), np.zeros(len(v)), np.full((len(v), 3), np.nan)
+    toeval = np.random.default_rng(1)
+    for i, g in enumerate(v):
+        a, b, c, d = g.bounds
+        q = shapely.points(toeval.uniform(a, c, 400), toeval.uniform(b, d, 400))
+        q = shapely.get_coordinates(q[shapely.contains(g.buffer(-0.3), q)])[:60]
+        if len(q):
+            q = q[luchthoogte(q[:, 0], q[:, 1]) < 2.2]
+        if len(q) > 3:
+            m = np.nanmedian(monster(q[:, 0], q[:, 1]), 0)
+            kleur[i] = m
+            score[i] = np.clip((roodheid(m[None])[0] - 0.043) * 40, -1, 1)
+    boom = shapely.STRtree(v)
+    a, b = boom.query(v, predicate="dwithin", distance=0.3)
+    m = a != b
+    a, b = a[m], b[m]
+    s = score * np.minimum(maat, 150)
+    for _ in range(12):  # laat de kleur zich langs de route uitspreiden
+        som = np.bincount(a, np.clip(s[b], -150, 150), len(v)) * 0.35
+        s = score * np.minimum(maat, 150) + som
+    rood = s > 0
+    gem = np.nanmedian(kleur[rood & (score > 0.3)], 0)
+    print(int(rood.sum()), "van", len(v), "fietspadvlakken rood;", int((rood != (score > 0)).sum()), "naar hun buren gezet")
+    return {id(g): [float(c) for c in gem] if r else False for g, r in zip(v, rood)}
+
+
 # --- een vak ----------------------------------------------------------------------
 def bouw_vak(xy):
     x, y = xy
@@ -667,7 +749,11 @@ def bouw_vak(xy):
             continue
         G = D if niveau > 0 else H
         if klasse == FIETSPAD:
-            kleur = roodtint(kleur, kleuren[i], mat)
+            rood = W["fietsrood"].get(id(hier[i][0]) if niveau == 0 else 0)
+            if rood:  # één kleur over de hele route, anders ziet elk BGT-vlak er net anders uit
+                kleur = meng(meng(ROOD, np.array(rood), 0.35), np.asarray(kleuren[i], float), 0.12)
+            else:
+                kleur = roodtint(kleur, kleuren[i], mat) if rood is None else kleur
         if klasse in (RIJBAAN, FIETSPAD) and niveau == 0:
             rode = [W["rood"][j] for j in W["roodboom"].query(g, predicate="intersects")]
             if rode:
@@ -738,14 +824,14 @@ def bouw_vak(xy):
     top = nd.maximum_filter(chm, 5)
     yy, xx = np.ogrid[-3:4, -3:4]
     for i in W["boomboom"].query(vak):
-        p, naam = W["bgtbomen"][i]
+        p, vorm = W["bgtbomen"][i]
         if not (x <= p.x < x + VAK and y <= p.y < y + VAK):
             continue
         r, c = int(y + VAK + 10 - p.y), int(p.x - x + 10)
         h = float(top[r, c])
         h = 5.0 if h < 2.5 else min(h, 32)
         bezet[max(0, r - 3):r + 4, max(0, c - 3):c + 4] |= (xx**2 + yy**2 <= 10)[max(0, 3 - r):, max(0, 3 - c):][: bezet[max(0, r - 3):r + 4, 0:1].shape[0], : bezet[0:1, max(0, c - 3):c + 4].shape[1]]
-        bomen.append((p.x, p.y, h, 0))
+        bomen.append((p.x, p.y, h, 5 if vorm == 0 and h < 5 else vorm))
     glad = nd.gaussian_filter(np.minimum(chm, 35), 0.8)
     piek = (glad == nd.maximum_filter(glad, 5)) & (glad > 3.5) & ~bezet
     vol = nd.uniform_filter((chm > 2).astype(np.float32), 3) > 0.7
@@ -755,7 +841,8 @@ def bouw_vak(xy):
         if x <= px < x + VAK and y <= py < y + VAK:
             k = klas[min(VAK - 1, int(y + VAK - py)), min(VAK - 1, int(px - x))]
             if k not in (RIJBAAN, FIETSPAD, PARKEER, NAT, DEK):
-                bomen.append((px, py, float(chm[r, c]), int(naald[r, c])))
+                toeval = (int(px * 2) * 7919 + int(py * 2) * 104729) % 100
+                bomen.append((px, py, float(chm[r, c]), 1 if naald[r, c] and toeval < 70 else (0, 0, 3, 6, 0, 3, 7, 0, 6, 0)[toeval % 10]))
     if bomen:
         t = np.array(bomen)
         h0 = hoogte(H, t[:, 0], t[:, 1])
@@ -870,7 +957,8 @@ def main():
     W.update(bag=bag, vbo=vbo)
     W["pandraster"] = rasterize([(g, 1) for g in panden], R.vorm, transform=R.tf, dtype=np.uint8, all_touched=True).astype(bool)
 
-    bomen = [(g if g.geom_type == "Point" else g.centroid, "") for g, p in lees_bgt("vegetatieobject_punt")]
+    bomen = bomenlijst()
+    W["fietsrood"] = fietspadkleur(vlakken)
     W.update(bgtbomen=bomen, boomboom=shapely.STRtree([b[0] for b in bomen]))
     dingen = []
     for laag in ("paal", "straatmeubilair", "bak", "mast"):

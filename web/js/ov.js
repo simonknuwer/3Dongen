@@ -1,7 +1,7 @@
 // Bussen volgens de echte dienstregeling (OVapi/NDOV), op de echte route.
 import * as THREE from '../vendor/three.module.min.js';
 import { maakLijnbus } from './voertuigen.js';
-import { halteUV, bordMateriaal } from './borden.js';
+import { bordenGroep } from './borden.js';
 
 const DAG = 864e5, iso = ms => new Date(ms).toISOString().slice(0, 10); // ms is al Nederlandse kloktijd
 const STOP = 9; // seconden halteren, als de dienstregeling alleen hele minuten kent
@@ -87,10 +87,9 @@ export class OV {
   }
   halteBij(x, z) { let b = null, d = 1e9; for (const h of this.d.haltes) { const e = Math.hypot(h[1] - x, h[2] - z); if (e < d) { d = e; b = h; } } return [b, d]; }
 
+  /** Haltepaal met het officiële bord L3b, naast de weg (de plek komt uit tools/3_wegennet.py). */
   zetHaltes() {
-    const uv = halteUV(), g = new THREE.PlaneGeometry(.75, .75), u = g.attributes.uv; for (let i = 0; i < 4; i++) u.setXY(i, uv[0] + u.getX(i) * uv[2], uv[1] + u.getY(i) * uv[2]);
-    this.hm = this.d.haltes.map(h => { const q = new THREE.Group(), b = new THREE.Mesh(g, bordMateriaal), p = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 2.9, 6), new THREE.MeshLambertMaterial({ color: '#6d7276' })); b.position.y = 2.6; b.position.z = .05; p.position.y = 1.45; q.add(b, p); q.h = h; this.scene.add(q);
-      const w = this.net.dichtst(h[1], h[2], 1, 25); if (w) q.rotation.y = Math.atan2(w.dx, w.dz); return q; });
+    this.hm = this.d.haltes.map(h => { const [naam, x, z, px = x, pz = z, hoek = 0] = h, m = bordenGroep([['L3b', '', naam.replace(/^Dongen, /, ''), px, 0, pz, hoek]], px, pz); m.h = h; m.px = px; m.pz = pz; m.paal = m.palen[0]; this.scene.add(m); return m; });
   }
-  hoogtes(P) { for (const q of this.hm) { q.visible = Math.hypot(q.h[1] - P.x, q.h[2] - P.z) < 350; if (q.visible) q.position.set(q.h[1], this.wereld.grond(q.h[1], q.h[2]).y, q.h[2]); } }
+  hoogtes(P) { for (const q of this.hm) { q.visible = Math.hypot(q.px - P.x, q.pz - P.z) < 350; if (q.visible) q.position.set(q.px, this.wereld.grond(q.px, q.pz).y, q.pz); } this.wereld.haltes = this.hm.filter(q => q.visible).map(q => q.paal); }
 }

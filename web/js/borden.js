@@ -1,81 +1,68 @@
-// RVV-borden, getekend op één gedeelde plaat van 16 x 16 vakjes.
+// RVV-borden, getekend op één gedeelde plaat van 16 kolommen vakjes.
 import * as THREE from '../vendor/three.module.min.js';
 
-const M = 128, ROOD = '#c4161c', BLAUW = '#0a4fa3', GEEL = '#f2c500', WIT = '#f4f4f0', ZWART = '#17171a';
-const doek = document.createElement('canvas'); doek.width = doek.height = M * 16;
+const M = 128, ROOD = '#c4161c', RIJ = 20, WIT = '#f4f4f0', ZWART = '#17171a';
+const doek = document.createElement('canvas'); doek.width = M * 16; doek.height = M * RIJ;
 const g = doek.getContext('2d');
 export const plaat = new THREE.CanvasTexture(doek);
 plaat.colorSpace = THREE.SRGBColorSpace; plaat.anisotropy = 8;
 const vakje = new Map();
 let vol = 0;
 
-const rond = (vul, rand, r = 60) => { g.beginPath(); g.arc(64, 64, r, 0, 7); g.fillStyle = vul; g.fill(); if (rand) { g.lineWidth = 13; g.strokeStyle = rand; g.beginPath(); g.arc(64, 64, r - 6.5, 0, 7); g.stroke(); } };
-const veel = (p, vul, rand, w = 12) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = vul; g.fill(); if (rand) { g.lineJoin = 'round'; g.lineWidth = w; g.strokeStyle = rand; g.stroke(); } };
 const tekst = (t, x, y, m, k = ZWART, f = 700) => { g.font = `${f} ${m}px Overpass, Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = k; g.fillText(t, x, y + m * .06); };
-const vlak = (k, x = 6, y = 6, b = 116, h = 116) => { g.fillStyle = WIT; g.fillRect(x - 3, y - 3, b + 6, h + 6); g.fillStyle = k; g.fillRect(x, y, b, h); };
-const pijl = (a, k = WIT, s = 1) => { g.save(); g.translate(64, 64); g.rotate(a); g.scale(s, s); g.fillStyle = k; g.beginPath(); [[-9, 42], [-9, -8], [-28, -8], [0, -44], [28, -8], [9, -8], [9, 42]].forEach(p => g.lineTo(...p)); g.fill(); g.restore(); };
-const fiets = (k, s = 1, x = 64, y = 68) => { g.save(); g.translate(x, y); g.scale(s, s); g.strokeStyle = k; g.lineWidth = 5; for (const q of [-24, 24]) { g.beginPath(); g.arc(q, 10, 17, 0, 7); g.stroke(); } g.beginPath(); [[-24, 10], [-10, -16], [14, -16], [-2, 10], [-24, 10], [-2, 10], [-14, -24], [-20, -24]].forEach(p => g.lineTo(...p)); g.moveTo(24, 10); g.lineTo(12, -26); g.lineTo(20, -28); g.stroke(); g.restore(); };
-const auto = (k, y = 64, s = 1) => { g.save(); g.translate(64, y); g.scale(s, s); g.fillStyle = k; g.beginPath(); [[-34, 12], [-34, -2], [-22, -4], [-14, -18], [12, -18], [22, -4], [34, 0], [34, 12]].forEach(p => g.lineTo(...p)); g.fill(); for (const q of [-19, 19]) { g.beginPath(); g.arc(q, 13, 8, 0, 7); g.fill(); } g.restore(); };
-const loper = (k, x = 64, s = 1) => { g.save(); g.translate(x, 64); g.scale(s, s); g.strokeStyle = g.fillStyle = k; g.lineWidth = 7; g.lineCap = 'round'; g.beginPath(); g.arc(3, -34, 8, 0, 7); g.fill(); g.beginPath(); [[2, -22], [0, 4], [14, 34]].forEach(p => g.lineTo(...p)); g.moveTo(0, 4); g.lineTo(-14, 34); g.moveTo(-15, 0); g.lineTo(2, -18); g.lineTo(17, -2); g.stroke(); g.restore(); };
-const drie = (rand = ROOD) => veel([[64, 12], [121, 112], [7, 112]], WIT, rand, 13);
-const streep = (k = ROOD) => { g.strokeStyle = k; g.lineWidth = 12; g.beginPath(); g.moveTo(24, 24); g.lineTo(104, 104); g.stroke(); };
-const bocht = (naar, k = WIT) => { g.save(); if (naar < 0) { g.translate(128, 0); g.scale(-1, 1); } g.fillStyle = k; g.beginPath(); [[44, 106], [44, 46], [70, 46], [70, 28], [104, 55], [70, 82], [70, 64], [62, 64], [62, 106]].forEach(p => g.lineTo(...p)); g.fill(); g.restore(); };
 
-const TEKEN = {
-  A1: z => { rond(WIT, ROOD); tekst(z || '50', 64, 64, 58); }, A2: z => { rond(WIT, '#777'); tekst(z || '50', 64, 64, 58, '#777'); streep('#555'); },
-  A4: z => { vlak(BLAUW); tekst(z || '15', 64, 64, 58, WIT); }, A5: z => { vlak(BLAUW); tekst(z || '15', 64, 64, 58, WIT); streep(); },
-  B1: () => veel([[64, 6], [122, 64], [64, 122], [6, 64]], GEEL, WIT, 10), B2: () => { veel([[64, 6], [122, 64], [64, 122], [6, 64]], GEEL, WIT, 10); streep(ZWART); },
-  B3: () => { drie(); g.fillStyle = ZWART; g.fillRect(58, 44, 12, 60); g.fillRect(40, 70, 48, 8); }, B4: () => { drie(); g.fillStyle = ZWART; g.fillRect(60, 44, 12, 60); g.fillRect(40, 70, 26, 8); }, B5: () => { drie(); g.fillStyle = ZWART; g.fillRect(56, 44, 12, 60); g.fillRect(64, 70, 26, 8); },
-  B6: () => veel([[64, 118], [8, 18], [120, 18]], WIT, ROOD, 14),
-  B7: () => { const p = []; for (let i = 0; i < 8; i++) { const a = (i + .5) * Math.PI / 4; p.push([64 + 60 * Math.cos(a), 64 + 60 * Math.sin(a)]); } veel(p, ROOD, WIT, 6); tekst('STOP', 64, 64, 36, WIT, 800); },
-  C1: () => rond(WIT, ROOD), C2: () => { rond(ROOD); g.fillStyle = WIT; g.fillRect(22, 53, 84, 22); },
-  C3: () => { vlak(BLAUW); pijl(0, WIT, 1.05); }, C4: z => { vlak(BLAUW); pijl(z === 'L' ? -Math.PI / 2 : Math.PI / 2, WIT, 1.05); },
-  C5: () => { vlak(BLAUW); pijl(0, WIT, .8); }, C6: () => { rond(WIT, ROOD); auto(ZWART); }, C12: () => { rond(WIT, ROOD); auto(ZWART, 72, .85); },
-  C7: () => { rond(WIT, ROOD); auto(ZWART, 64, 1.1); }, C15: () => { rond(WIT, ROOD); fiets(ZWART, .95); }, C16: () => { rond(WIT, ROOD); loper(ZWART); }, C14: () => { rond(WIT, ROOD); fiets(ZWART, .95); },
-  D1: () => { rond(BLAUW, null); for (let i = 0; i < 3; i++) { g.save(); g.translate(64, 64); g.rotate(i * 2.094); g.strokeStyle = WIT; g.lineWidth = 10; g.beginPath(); g.arc(0, 0, 34, -.2, 1.25); g.stroke(); g.restore(); } },
-  D2: z => { rond(BLAUW); pijl(z === 'L' ? -2.36 : 2.36); }, D4: () => { rond(BLAUW); pijl(0); }, D5: z => { rond(BLAUW); bocht(z === 'L' ? -1 : 1); }, D6: z => { rond(BLAUW); pijl(0, WIT, .9); bocht(z.includes?.('L') ? -1 : 1); },
-  E1: () => { rond(BLAUW, ROOD); streep(); }, E2: () => { rond(BLAUW, ROOD); streep(); g.beginPath(); g.moveTo(104, 24); g.lineTo(24, 104); g.stroke(); }, E3: () => { rond(BLAUW, ROOD); fiets(WIT, .7); streep(); },
-  E4: () => { vlak(BLAUW); tekst('P', 64, 64, 104, WIT); }, E5: () => { vlak(BLAUW); tekst('P', 64, 44, 66, WIT); tekst('TAXI', 64, 98, 32, WIT); }, E6: () => { vlak(BLAUW); tekst('P', 64, 40, 62, WIT); g.strokeStyle = WIT; g.lineWidth = 7; g.beginPath(); g.arc(60, 92, 17, .2, 4.2); g.moveTo(60, 70); g.lineTo(62, 92); g.lineTo(78, 92); g.lineTo(86, 108); g.stroke(); },
-  E7: () => { vlak(BLAUW); tekst('P', 64, 42, 62, WIT); auto(WIT, 96, .8); }, E8: () => { vlak(BLAUW); tekst('P', 64, 42, 62, WIT); auto(WIT, 96, .9); }, E9: () => { vlak(BLAUW); tekst('P', 64, 44, 62, WIT); tekst('vergunning', 64, 98, 19, WIT); }, E10: () => { vlak(WIT); rond(BLAUW, ROOD, 44); streep(); }, E11: () => { vlak(WIT); rond('#888', '#555', 44); },
-  F5: () => { rond(WIT, ROOD); g.save(); g.translate(-24, 0); pijl(0, ROOD, .75); g.translate(48, 128); g.scale(1, -1); pijl(0, ZWART, .75); g.restore(); }, F6: () => { vlak(BLAUW); g.save(); g.translate(24, 0); pijl(0, WIT, .85); g.translate(-48, 128); g.scale(1, -1); pijl(0, ROOD, .75); g.restore(); },
-  G5: () => { vlak(BLAUW); g.fillStyle = WIT; g.fillRect(66, 40, 44, 34); veel([[60, 42], [88, 20], [116, 42]], WIT); auto(WIT, 96, .7); loper(WIT, 34, .7); }, G6: () => { TEKEN.G5(); streep(); }, G7: () => { rond(BLAUW); loper(WIT); }, G9: () => rond(BLAUW),
-  G11: () => { rond(BLAUW); fiets(WIT, 1.05); }, G12: () => { rond(BLAUW); fiets(WIT, 1.05); streep(); }, G12a: () => { rond(BLAUW); fiets(WIT, .8, 64, 46); tekst('⛍', 64, 92, 4, WIT); auto(WIT, 90, .55); }, G13: () => { vlak(BLAUW, 6, 34, 116, 60); tekst('fietspad', 64, 64, 28, WIT); },
-  J1: () => drie(), J2: () => { drie(); g.save(); g.translate(20, 22); g.scale(.68, .68); bocht(1, ZWART); g.restore(); }, J3: () => { drie(); g.save(); g.translate(20, 22); g.scale(.68, .68); bocht(-1, ZWART); g.restore(); },
-  J21: () => { drie(); loper(ZWART, 52, .62); loper(ZWART, 78, .56); }, J23: () => { drie(); loper(ZWART, 64, .7); }, J24: () => { drie(); fiets(ZWART, .72, 64, 80); }, J22: () => { drie(); loper(ZWART, 64, .7); },
-  J32: () => { drie(); [ROOD, GEEL, '#2b9348'].forEach((k, i) => { g.fillStyle = k; g.beginPath(); g.arc(64, 54 + i * 19, 8, 0, 7); g.fill(); }); }, J37: () => { drie(); g.fillStyle = ZWART; g.fillRect(58, 42, 12, 38); g.fillRect(58, 88, 12, 12); }, J38: () => { drie(); g.fillStyle = ZWART; g.beginPath(); g.ellipse(64, 96, 30, 14, 0, 3.14, 0); g.fill(); },
-  J8: () => { drie(); g.strokeStyle = ZWART; g.lineWidth = 11; g.beginPath(); g.moveTo(46, 52); g.lineTo(82, 98); g.moveTo(82, 52); g.lineTo(46, 98); g.stroke(); },
-  L2: () => { vlak(BLAUW); veel([[64, 14], [116, 112], [12, 112]], WIT); loper(ZWART, 64, .72); g.fillStyle = ZWART; for (let i = 0; i < 5; i++) g.fillRect(34 + i * 13, 103, 7, 6); },
-  L3: () => { vlak(BLAUW); tekst('BUS', 64, 64, 40, WIT); }, L3b: () => TEKEN.L3(), L8: () => { vlak(BLAUW); g.fillStyle = WIT; g.fillRect(55, 40, 18, 74); g.fillStyle = ROOD; g.fillRect(34, 22, 60, 20); }, L9: () => { vlak(BLAUW); g.fillStyle = WIT; g.fillRect(40, 50, 18, 60); g.fillRect(40, 60, 40, 16); g.fillStyle = ROOD; g.fillRect(80, 46, 16, 44); },
-  H1: () => { vlak(BLAUW, 4, 36, 120, 56); tekst('Dongen', 64, 64, 30, WIT); }, H2: () => { vlak(BLAUW, 4, 36, 120, 56); tekst('Dongen', 64, 64, 30, WIT); streep(); },
-  K: () => { vlak(BLAUW, 4, 36, 120, 56); }, BB22: () => { vlak(WIT, 40, 6, 48, 116); g.fillStyle = ROOD; for (let i = 0; i < 4; i++) veel([[40, 10 + i * 30], [88, 26 + i * 30], [88, 38 + i * 30], [40, 22 + i * 30]], ROOD); },
+/** Uitsneden uit het officiële boekje: tools/5_borden.py zet ze op één plaat, 16 naast elkaar. */
+const [bron, LIJST] = await Promise.all([
+  new Promise((ja, nee) => { const i = new Image(); i.onload = () => ja(i); i.onerror = nee; i.src = 'data/borden.png'; }),
+  fetch('data/borden.json').then(r => r.json())]);
+const knip = (c, spiegel) => { const [n] = LIJST[c]; g.save(); if (spiegel) { g.translate(M, 0); g.scale(-1, 1); } g.drawImage(bron, n % 16 * M, (n >> 4) * M, M, M, 0, 0, M, M); g.restore(); };
+const getal = (t, k = ZWART) => tekst(t, 64, 65, t.length > 2 ? 46 : 60, k);
+// Borden met een eigen getal of plaatsnaam worden over het lege model heen geschreven.
+const EIGEN = {
+  A1: z => { knip('C1'); getal(z || '50'); },
+  A2: z => { g.fillStyle = WIT; g.beginPath(); g.arc(64, 64, 61, 0, 7); g.fill(); getal(z || '50', '#9a9da0'); g.save(); g.beginPath(); g.arc(64, 64, 61, 0, 7); g.clip(); g.strokeStyle = ZWART; g.lineWidth = 4; for (const d of [-9, 0, 9]) { g.beginPath(); g.moveTo(26 + d, 122); g.lineTo(98 + d, 6); g.stroke(); } g.restore(); },
+  A4: z => { knip('E4'); g.fillStyle = '#0a80c8'; g.fillRect(12, 12, 104, 104); tekst(z || '15', 64, 46, 58, WIT); tekst('km/h', 64, 96, 30, WIT); },
+  C4: z => knip('C4', z === 'L'), D2: z => knip('D2', z[0] === 'L'), D5: z => knip('D5', z[0] === 'L'), D6: z => knip('D6', z.includes('L')),
+  H1: z => plaats(z), H2: z => { plaats(z); g.strokeStyle = ROOD; g.lineWidth = 11; g.beginPath(); g.moveTo(4, 122); g.lineTo(124, 6); g.stroke(); },
 };
+// Het plaatsnaambord is 3,6 keer zo breed als hoog en vult zijn hele vakje; de letters rekken dus mee.
+const plaats = z => { g.fillStyle = '#0a80c8'; g.fillRect(2, 2, 124, 124); g.strokeStyle = WIT; g.lineWidth = 3; g.strokeRect(5, 8, 118, 112); const [n, gem] = (z || 'Dongen').split(' gem. '); g.save(); g.scale(1 / 3.6, 1); tekst(n, 230, gem ? 50 : 66, gem ? 62 : 84, WIT); if (gem) tekst('gem. ' + gem, 230, 98, 34, WIT); g.restore(); };
+const BREED = { H1: 3.6, H2: 3.6, A1: 1, A2: 1, A4: 1 };
+// Hoogte van het bord in meters; driehoeken zijn wat groter dan ronde borden.
+const HOOG = c => /^(H|G13|G14)/.test(c) ? c[0] === 'H' ? .42 : .22 : /^(B[3-6]|J)/.test(c) ? .74 : /^(E([5-9]|1\d)|L[89]|L12|G2|K14)/.test(c) ? .84 : /^(L2|L3)/.test(c) ? .66 : .62;
 
-function nieuw(sleutel, teken) {
+function nieuw(sleutel, teken, breed = 1) {
   if (vakje.has(sleutel)) return vakje.get(sleutel);
-  if (vol >= 255) return null;
+  if (vol >= 16 * RIJ) return null;
   const i = vol++, x = i % 16, y = i >> 4;
   g.save(); g.translate(x * M, y * M); g.beginPath(); g.rect(0, 0, M, M); g.clip(); teken(); g.restore();
   plaat.needsUpdate = true;
-  const uv = [x / 16, 1 - (y + 1) / 16, 1 / 16];
+  const uv = [x / 16, 1 - (y + 1) / RIJ, 1 / 16, 1 / RIJ, breed];
   vakje.set(sleutel, uv);
   return uv;
 }
 nieuw('paal', () => { g.fillStyle = '#8b9094'; g.fillRect(0, 0, M, M); });
 
+const VARIANT = { L3: 'L3b', B3a: 'B3', C15: 'C15', E8n: 'E8', E10a: 'E10' };
 export function bordUV(code, z) {
-  const f = TEKEN[code] || TEKEN[code?.match(/^[A-Z]+\d+/)?.[0]];
-  return f && nieuw(code + '|' + z, () => f(z));
+  if (!code) return null;
+  const c = VARIANT[code] || (LIJST[code] ? code : code.match(/^[A-Z]+\d+[a-z]?/)?.[0]), k = LIJST[c] ? c : c?.match(/^[A-Z]+\d+/)?.[0];
+  if (!LIJST[k]) return null;
+  const eigen = EIGEN[k];
+  return nieuw(k + '|' + (eigen ? z : ''), () => eigen ? eigen(z || '') : knip(k), BREED[k] ?? LIJST[k][1]);
 }
 export function onderbordUV(t) {
-  return nieuw('t|' + t, () => { vlak(WIT, 4, 42, 120, 44); g.strokeStyle = ZWART; g.lineWidth = 2; g.strokeRect(5, 43, 118, 42);
-    const w = t.split(' '), r = ['']; for (const q of w) { if ((r.at(-1) + q).length > 16 && r.at(-1)) r.push(''); r[r.length - 1] += q + ' '; }
-    r.slice(0, 3).forEach((s, i, a) => tekst(s.trim(), 64, 64 + (i - (Math.min(3, a.length) - 1) / 2) * 14, a.length > 1 ? 13 : 17)); });
+  return nieuw('t|' + t, () => { g.fillStyle = WIT; g.fillRect(2, 2, 124, 124); g.strokeStyle = ZWART; g.lineWidth = 3; g.strokeRect(6, 7, 116, 114);
+    const w = t.split(' '), r = ['']; for (const q of w) { if ((r.at(-1) + q).length > 14 && r.at(-1)) r.push(''); r[r.length - 1] += q + ' '; }
+    g.save(); g.scale(1 / 2.4, 1); r.slice(0, 3).forEach((s, i, a) => { const n = Math.min(3, a.length), m = n > 2 ? 34 : n > 1 ? 44 : 52; tekst(s.trim(), 154, 64 + (i - (n - 1) / 2) * m, Math.min(m, 470 / Math.max(6, s.trim().length))); }); g.restore(); }, 2.4);
 }
-export const halteUV = () => nieuw('halte', () => { vlak(GEEL, 4, 4, 120, 120); g.fillStyle = ZWART; g.fillRect(24, 30, 80, 48); g.fillStyle = GEEL; g.fillRect(30, 37, 68, 20); g.fillStyle = ZWART; for (const q of [44, 84]) { g.beginPath(); g.arc(q, 80, 9, 0, 7); g.fill(); } tekst('H A L T E', 64, 108, 16); });
 
+/** Voorkant met de afbeelding, achterkant kaal grijs aluminium. */
 export const bordMateriaal = new THREE.MeshLambertMaterial({ map: plaat, alphaTest: .5, side: THREE.DoubleSide });
+bordMateriaal.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif(!gl_FrontFacing) diffuseColor.rgb=vec3(.42,.44,.46);'); };
 
-/** Losse borden op dezelfde plek hangen onder elkaar aan één paal. */
+const grijs = vakje.get('paal');
+/** Losse borden op dezelfde plek hangen onder elkaar aan één paal. Elke paal is los omver te rijden. */
 export function bordenGroep(lijst, x0, z0) {
   const palen = new Map();
   for (const [c, z, t, x, y, zz, h] of lijst) {
@@ -83,28 +70,42 @@ export function bordenGroep(lijst, x0, z0) {
     if (!uv) continue;
     let k = [...palen.values()].find(p => Math.hypot(p.x - x, p.z - zz) < .7);
     if (!k) { k = { x, y, z: zz, b: [] }; palen.set(x + '|' + zz, k); }
-    if (k.b.length < 6) k.b.push([uv, h, t, c]);
+    if (k.b.length < 6 && !k.b.some(q => q[3] === c && Math.cos(q[1] - h) > .9)) k.b.push([uv, h, t, c]);
   }
-  const p = [], u = [], n = [], idx = [];
-  const vlakje = (q, uv, nn, v0 = 0, v1 = 1) => { const b = p.length / 3; q.forEach(v => p.push(...v)); for (const [s, t] of [[0, v0], [1, v0], [1, v1], [0, v1]]) u.push(uv[0] + (.02 + .96 * s) * uv[2], uv[1] + (.02 + .96 * t) * uv[2]); for (let i = 0; i < 4; i++) n.push(...nn); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); };
-  const grijs = vakje.get('paal');
+  const p = [], u = [], n = [], idx = [], los = [];
+  const vlakje = (q, uv, nn) => { const b = p.length / 3; q.forEach(v => p.push(...v)); for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 1]]) u.push(uv[0] + (.015 + .97 * s) * uv[2], uv[1] + (.015 + .97 * t) * uv[3]); for (let i = 0; i < 4; i++) n.push(...nn); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); };
   for (const { x, y, z, b } of palen.values()) {
-    const X = x - x0, Z = z - z0, top = 2.25 + .68 * Math.min(3, b.length);
-    for (const a of [0, 1.571]) { const c = Math.cos(a) * .03, s = Math.sin(a) * .03; vlakje([[X - c, y, Z - s], [X + c, y, Z + s], [X + c, y + top, Z + s], [X - c, y + top, Z - s]], grijs, [s * 33, 0, c * 33]); }
-    const hoogte = new Map();
+    const X = x - x0, Z = z - z0, begin = p.length;
     b.sort((a, c) => (c[3][0] < 'E') - (a[3][0] < 'E'));
-    for (const [uv, h, t] of b) {
-      const kant = Math.round(h * 2 / Math.PI), nr = hoogte.get(kant) ?? 0; hoogte.set(kant, nr + 1);
-      const dx = Math.cos(h), dz = -Math.sin(h), rx = -dz, rz = dx, m = .33, Y = y + top - .36 - nr * .7, ox = X + dx * .045, oz = Z + dz * .045;
-      // Van voren gezien ligt links aan de +r-kant.
-      const q = (s, tt, f = 1) => [ox + rx * s * m * f, Y + tt, oz + rz * s * m * f];
-      vlakje([q(1, -m), q(-1, -m), q(-1, m), q(1, m)], uv, [dx, 0, dz]);
-      if (t && nr < 2) { const o = onderbordUV(t); if (o) vlakje([q(1, -m - .2), q(-1, -m - .2), q(-1, -m + .02), q(1, -m + .02)], o, [dx, 0, dz], .3, .7); }
+    // Per kijkrichting stapelen; de onderkant van het laagste bord hangt op 2,2 m, een G13 of BB22 lager.
+    const kanten = new Map();
+    for (const q of b) { const k = Math.round(q[1] * 2 / Math.PI); (kanten.get(k) || kanten.set(k, []).get(k)).push(q); }
+    const maat = q => HOOG(q[3]) + .05 + (q[2] ? .3 : 0), hoogst = Math.max(...[...kanten.values()].map(l => l.reduce((s, q) => s + maat(q), 0)));
+    const laag = b.length === 1 && /^(D2|D3|G13)$/.test(b[0][3]) ? .9 : 2.2, top = laag + hoogst + .05;
+    for (let i = 0; i < 6; i++) { const a = i * 1.0472, e = a + 1.0472, r = .03, m = a + .52; vlakje([[X + Math.cos(e) * r, y - .3, Z + Math.sin(e) * r], [X + Math.cos(a) * r, y - .3, Z + Math.sin(a) * r], [X + Math.cos(a) * r, y + top, Z + Math.sin(a) * r], [X + Math.cos(e) * r, y + top, Z + Math.sin(e) * r]], grijs, [Math.cos(m), 0, Math.sin(m)]); }
+    for (const l of kanten.values()) {
+      let Y = y + top - .03;
+      for (const [uv, h, t, c] of l) {
+        const dx = Math.cos(h), dz = -Math.sin(h), rx = -dz, rz = dx, ox = X + dx * .045, oz = Z + dz * .045, H = HOOG(c), B = H * uv[4] / 2;
+        const bord = (uv, B, y1, y0) => vlakje([[ox + rx * B, y0, oz + rz * B], [ox - rx * B, y0, oz - rz * B], [ox - rx * B, y1, oz - rz * B], [ox + rx * B, y1, oz + rz * B]], uv, [dx, 0, dz]);
+        bord(uv, B, Y, Y - H); Y -= H + .03;
+        if (t) { const o = onderbordUV(t); if (o) { bord(o, .3, Y, Y - .25); Y -= .28; } }
+      }
     }
+    los.push({ x, y, z, X, Z, begin, eind: p.length, top });
   }
   if (!idx.length) return null;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); geo.setIndex(idx);
-  const m = new THREE.Mesh(geo, bordMateriaal); m.castShadow = true;
+  const m = new THREE.Mesh(geo, bordMateriaal); m.castShadow = true; m.palen = los;
+  for (const q of los) q.mesh = m;
   return m;
+}
+
+/** Legt een paal om in richting (dx, dz); `hoek` loopt van 0 naar bijna plat. */
+export function kantel(q, hoek) {
+  const a = q.mesh.geometry.attributes, P = a.position.array, N = a.normal.array; q.p0 ??= P.slice(q.begin, q.eind); q.n0 ??= N.slice(q.begin, q.eind);
+  const c = Math.cos(hoek), s = Math.sin(hoek), draai = (b, i, o, ox, oy, oz) => { const x = b[i] - ox, y = b[i + 1] - oy, z = b[i + 2] - oz, l = x * q.dx + z * q.dz, k = l * c + y * s - l; o[q.begin + i] = b[i] + k * q.dx; o[q.begin + i + 1] = oy + y * c - l * s; o[q.begin + i + 2] = b[i + 2] + k * q.dz; };
+  for (let i = 0; i < q.p0.length; i += 3) { draai(q.p0, i, P, q.X, q.y, q.Z); draai(q.n0, i, N, 0, 0, 0); }
+  a.position.needsUpdate = a.normal.needsUpdate = true;
 }

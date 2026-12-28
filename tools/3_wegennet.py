@@ -13,6 +13,7 @@ from shapely.ops import substring
 
 from bronnen import hoogteligging, lees_bgt
 from gebied import OORSPRONG, OUT, RAW, gemeentegrens
+from belijning import leg_stroken, schoon
 from wegbeeld import chm, monster, roodheid
 
 AUTO = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
@@ -144,6 +145,17 @@ def zoek_haaientanden(lijn, d0, li, re, bereik=9):
     return (d[i], 1 / freq[band][np.argmax(golf[i, band])]) if kracht[i] > 0.022 else None
 
 
+def roodmaat(g, n=80):
+    """Mediane roodheid van een vlak op de foto. Grijs asfalt ligt rond 0,025, rood fietsasfalt rond 0,065."""
+    toeval = np.random.default_rng(1)
+    a, b, c, d = g.bounds
+    q = shapely.points(toeval.uniform(a, c, 600), toeval.uniform(b, d, 600))
+    q = shapely.get_coordinates(q[shapely.contains(g.buffer(-0.3), q)])[:n]
+    if len(q):
+        q = q[chm(q[:, 0], q[:, 1]) < 2]
+    return float(np.nanmedian(roodheid(monster(q[:, 0], q[:, 1])))) if len(q) > 7 else 0.0
+
+
 def fietsstroken(lijnen, wit, rood, rijbanen, rws):
     """Zoekt per wegvak de streep langs de kant en legt de fietsstrook ertussen.
 
@@ -153,7 +165,9 @@ def fietsstroken(lijnen, wit, rood, rijbanen, rws):
     boom = shapely.STRtree([Point(s[0]) for s in streep])
     roodboom = shapely.STRtree(rood)
     baanboom, banen = rijbanen
-    vlakken, strepen, nog, n = [], [], [], 0
+    rwsboom = shapely.STRtree(rws)
+    nog, n = [], 0
+    delen = []  # (punten langs de streep, band links; rood; straat)
     for lijn, k, w in lijnen:
         if not k["m"] & 1 or k.get("w", 0) < 4.4 or lijn.length < 6 or k["h"] in ("service", "primary"):
             continue
@@ -184,37 +198,26 @@ def fietsstroken(lijnen, wit, rood, rijbanen, rws):
             if len(d) < 3 or l.sum() < 0.22 * lijn.length:
                 continue
             o = np.array([np.median(o[max(0, i - 2):i + 3]) for i in range(len(o))])
-            breuk = np.flatnonzero(np.diff(d) > 14) + 1
-            stukken = []
-            for i in np.split(np.arange(len(d)), breuk):
-                if len(i) < 3:
-                    continue
-                dd, oo = d[i], o[i]
-                if dd[0] < 11:
-                    dd, oo = np.r_[0, dd], np.r_[oo[0], oo]
-                if lijn.length - dd[-1] < 11:
-                    dd, oo = np.r_[dd, lijn.length], np.r_[oo, oo[-1]]
-                binnen, buiten = [], []
-                for a, b in zip(dd, oo):
-                    q, hoek = lijn.interpolate(a), richting(lijn, a)
-                    for uit, z in ((binnen, b + kant * 0.05), (buiten, b + kant * 2.4)):
-                        uit.append((q.x - np.sin(hoek) * z, q.y + np.cos(hoek) * z))
-                vlak = Polygon(binnen + buiten[::-1]).buffer(0)
-                stukken.append(vlak)
-            if not stukken:
+            # Over de volle lengte van het wegvak; tussen de waarnemingen loopt de streep gewoon door.
+            t = np.linspace(0, lijn.length, max(2, int(lijn.length / 2) + 1))
+            z = np.interp(t, d, o)
+            p = np.array([lijn.interpolate(a).coords[0] for a in t])
+            hoek = np.array([richting(lijn, a) for a in t])
+            p = p + np.column_stack([-np.sin(hoek), np.cos(hoek)]) * z[:, None]
+            band = LineString(p).buffer(kant * 1.7, single_sided=True)
+            deel = sum(band.intersection(rood[i]).area for i in roodboom.query(band, predicate="intersects")) / max(band.area, 0.1)
+            # Warmgrijs asfalt lijkt soms rood: de strook moet roder zijn dan de rijloper ernaast.
+            nx = np.column_stack([-np.sin(hoek), np.cos(hoek)]) * kant
+            binnen, buiten = p + nx * 0.85, p - nx * 0.9
+            verschil = np.nanmedian(roodheid(monster(binnen[:, 0], binnen[:, 1])) - roodheid(monster(buiten[:, 0], buiten[:, 1])))
+            if verschil < 0.012:
+                deel = 0
+            if deel < 0.2 and not getagd and not len(rwsboom.query(lijn.interpolate(0.5, normalized=True), predicate="dwithin", distance=6)):
                 continue
-            vlak = shapely.union_all(stukken)
-            baan = shapely.union_all([banen[i] for i in baanboom.query(vlak, predicate="intersects")])
-            vlak = shapely.intersection(vlak, baan)
-            deel = sum(vlak.intersection(rood[i]).area for i in roodboom.query(vlak, predicate="intersects")) / max(vlak.area, 0.1)
-            if deel < 0.2 and not getagd:
-                continue
+            delen.append((p[::kant], deel >= 0.2, k.get("n")))
             n += 1
             k[naam] = round(float(np.median(o) + rand) / 2, 2)
-            if deel >= 0.2:
-                vlakken += [g for g in getattr(vlak, "geoms", [vlak]) if g.geom_type == "Polygon" and g.area > 1]
     m, gezien, geschat = 0, 0, 0
-    rwsboom = shapely.STRtree(rws)
     for lijn, k, kant, naam, rand in nog:
         band = next((b for a, b in kleurband(lijn, k) if a == kant), None)
         kleur = band is not None
@@ -231,21 +234,15 @@ def fietsstroken(lijnen, wit, rood, rijbanen, rws):
                 gezien += 1
         m += kleur
         k[naam] = round((band + rand) / 2, 2)
-        a, b = lijn.offset_curve(band + kant * 0.05), lijn.offset_curve(rand + kant * 0.4)
-        if a.geom_type != "LineString" or b.geom_type != "LineString" or a.is_empty or b.is_empty:
+        a = lijn.offset_curve(band)
+        if a.geom_type != "LineString" or a.is_empty:
             continue
-        vlak = Polygon(list(a.coords) + list(b.coords)[::-1]).buffer(0)
-        vlak = shapely.intersection(vlak, shapely.union_all([banen[i] for i in baanboom.query(vlak, predicate="intersects")]))
-        if kleur:
-            vlakken += [g for g in getattr(vlak, "geoms", [vlak]) if g.geom_type == "Polygon" and g.area > 1]
-        # De strepen zelf zijn op lichte klinkers te vaag; het patroon is overal 1 om 1.
-        for d in np.arange(1.5, a.length - 1.5, 2):
-            s = substring(a, d, d + 1).buffer(0.05, cap_style="flat")
-            if all(np.hypot(*(streep[i][0] - s.centroid.coords[0])) > 1.2 for i in boom.query(s.buffer(1.2))):
-                strepen.append(s.minimum_rotated_rectangle)
+        p = np.asarray(a.coords)
+        delen.append((p[::kant], kleur, k.get("n")))
     print(m, "extra stroken aan de kleur herkend;", gezien, "vage strepen met hulp van RWS;", geschat, "alleen volgens RWS")
-    print(n, "fietsstroken gevonden,", len(vlakken), "rode stukken")
-    return vlakken, strepen
+    stroken, vlakken, strepen, ketens = leg_stroken(delen, banen, baanboom, wit)
+    print(n, "fietsstroken gevonden, samen", ketens, "doorgaande lijnen,", len(vlakken), "rode stukken")
+    return stroken, vlakken, strepen
 
 
 def main():
@@ -372,22 +369,29 @@ def main():
     # --- strepen en rood asfalt van de luchtfoto ---------------------------------
     foto = json.loads((RAW / "strepen.json").read_text())
     rood = [shapely.from_wkt(q) for q in foto["rood"]]
-    stroken, los = fietsstroken(lijnen, foto["wit"], rood, bomen["rijbaan"],
-                                 [shapely.from_wkt(q[0]) for q in wkd["stroken"]])
-    # Naast een gemeten strook geen losse rode vlekken meer: die maken de rand rafelig.
-    net = shapely.STRtree(stroken)
-    over = []
-    for g in rood:
-        d = net.query(g.buffer(1.3), predicate="intersects")
-        if len(d):
-            g = g.difference(shapely.union_all([stroken[i] for i in d]).buffer(1.3))
-        over += [q for q in getattr(g, "geoms", [g]) if q.geom_type == "Polygon" and q.area > 3]
-    samen = shapely.union_all([g.buffer(0.02) for g in stroken + over])
+    stroken, rodebanden, los = fietsstroken(lijnen, foto["wit"], rood, bomen["rijbaan"],
+                                            [shapely.from_wkt(q[0]) for q in wkd["stroken"]])
+    # Rood dat de foto los van een fietsstrook ziet, telt alleen als een heel BGT-vlak rood is.
+    # Zo krijgt een plateau of oversteek een strakke rand en blijven er geen vlekken over.
+    roodboom = shapely.STRtree(rood)
+    heel = []
+    for g, p in lees_bgt("wegdeel"):
+        if hoogteligging(p) < 0 or not p.get("functie", "").startswith("rijbaan") or g.area < 6:
+            continue
+        deel = sum(shapely.intersection(g, rood[i]).area for i in roodboom.query(g, predicate="intersects")) / g.area
+        if deel > 0.72 and "gesloten" in p.get("fysiek_voorkomen", "") and roodmaat(g) > 0.046:
+            heel.append(g)
+    print(len(heel), "wegdelen helemaal rood")
+    samen = shapely.union_all([g.buffer(0.02) for g in rodebanden + heel])
     (RAW / "rood.json").write_text(json.dumps([shapely.to_wkt(g, rounding_precision=2) for g in getattr(samen, "geoms", [samen])]))
     # Grillige vlekken op een parkeervlak zijn stukken auto, geen verf.
     pboom, pv = bomen["parkeer"]
     fotowit = [Polygon(q) for q in foto["wit"]]
-    fotowit = [q for q in fotowit if len(q.exterior.coords) == 5 or not len(pboom.query(q.centroid.buffer(0.8), predicate="intersects"))] + los
+    fotowit = [q for q in fotowit if len(q.exterior.coords) == 5 or not len(pboom.query(q.centroid.buffer(0.8), predicate="intersects"))]
+    import pickle
+    (RAW / "cache").mkdir(exist_ok=True)
+    pickle.dump((fotowit, stroken, [(l, k) for l, k, _ in lijnen if k["m"] & 3], bomen["fietspad"][1], los), open(RAW / "cache" / "belijning.pkl", "wb"))
+    fotowit = schoon(fotowit, stroken, [(l, k) for l, k, _ in lijnen if k["m"] & 3], bomen["fietspad"][1]) + los
     fotoboom = shapely.STRtree(fotowit)
 
     def al_gezien(x, y, straal, opp):
@@ -432,7 +436,59 @@ def main():
         print("kijkrichting omgedraaid")
     for b in borden:
         b["h"] = round(float(np.arctan2(np.sin(b["h"]), np.cos(b["h"]))), 3)
+    # Een bord staat naast de weg, nooit erop: van de verharding af schuiven, met wat ruimte tot de rand.
+    hard = [g for s in ("rijbaan", "fietspad", "parkeer") for g in bomen[s][1]]
+    hardboom = shapely.STRtree(hard)
+
+    def naast_de_weg(x, y, ruimte=0.45, kant=None):
+        p = Point(x, y)
+        nabij = [hard[i] for i in hardboom.query(p, predicate="dwithin", distance=14)]
+        if not nabij:
+            return x, y
+        # Losse BGT-vlakken sluiten niet helemaal aan; kiertjes tellen niet als berm.
+        vlak = shapely.union_all([g.buffer(0.25) for g in nabij]).buffer(ruimte - 0.25)
+        if not vlak.contains(p):
+            return x, y
+        rand = shapely.intersection(vlak.boundary, p.buffer(12))
+        if kant is not None:  # alleen aan de kant waar het bord hoort
+            u = np.array(kant)
+            n = np.array([-u[1], u[0]])
+            helft = Polygon([np.array([x, y]) + u * a * 14 + n * b for a, b in ((-1, 14), (1, 14), (1, -0.2), (-1, -0.2))])
+            deel = shapely.intersection(rand, helft)
+            rand = rand if deel.is_empty else deel
+        if rand.is_empty:
+            return x, y
+        q = shapely.shortest_line(p, rand).coords[-1]
+        return q[0], q[1]
+
+    verzet = 0
+    for b in borden:
+        x, y = naast_de_weg(b["x"] + ox, oy - b["y"])
+        d = np.hypot(x - ox - b["x"], oy - y - b["y"])
+        if 0.01 < d < 6:
+            verzet += 1
+            b["x"], b["y"] = round(x - ox, 2), round(oy - y, 2)
+    print(verzet, "borden van de verharding af gezet")
     (RAW / "borden_wereld.json").write_text(json.dumps(borden))
+
+    # Haltepalen: rechts van de rijrichting. De dienstregeling zegt welke kant een bus op rijdt.
+    ov = json.loads((OUT / "ov.json").read_text())
+    autos = [(l, k) for l, k in rijlijnen if k["m"] & 1]
+    autob = shapely.STRtree([l for l, _ in autos])
+    for h in ov["haltes"]:
+        x, y = h[1] + ox, oy - h[2]
+        lijn, k = autos[autob.nearest(Point(x, y))]
+        d = lijn.project(Point(x, y))
+        hoek, q = richting(lijn, d), lijn.interpolate(d)
+        u = np.array([np.cos(hoek), np.sin(hoek)])
+        # De haltes staan in de bron al aan hun eigen kant; het hart van de weg geeft dus de rijrichting.
+        opzij = u[0] * (y - q.y) - u[1] * (x - q.x)
+        if opzij > 0 and not k.get("een"):
+            u = -u
+        n = np.array([-u[1], u[0]])
+        px, py = naast_de_weg(x, y, 0.6, np.array([-n[1], n[0]]))
+        h[3:] = [round(px - ox, 2), round(oy - py, 2), round(float(np.arctan2(-u[1], -u[0])), 3)]
+    (OUT / "ov.json").write_text(json.dumps(ov, separators=(",", ":"), ensure_ascii=False))
 
     # --- markering ------------------------------------------------------------
     wit = list(fotowit)
