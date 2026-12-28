@@ -8,9 +8,10 @@ import shapely
 from scipy.optimize import minimize
 
 from gebied import OORSPRONG, RAW
-from straatfoto import beeld, lijst, projecteer
+from straatfoto import beeld, lijst, projecteer, soort
 
 OX, OY = OORSPRONG
+GEVEL = (2, 3, 4)  # gebouw, muur, schutting
 OOG = 2.0  # camerahoogte boven de straat als eerste schatting
 
 
@@ -81,7 +82,7 @@ def lijnen(stad, d, straal=40):
     return np.concatenate(uit) if uit else None
 
 
-def klik_vast(stad, d, foto):
+def klik_vast(stad, d, foto, wat=None):
     """Verschuift de camera zo dat de gebouwranden op beeldranden vallen. Geeft (dx, dy, dz, draai), score."""
     L = lijnen(stad, d)
     if L is None or len(L) < 60:
@@ -93,6 +94,18 @@ def klik_vast(stad, d, foto):
     gx, gy = cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)
     m = np.hypot(gx, gy)
     m = np.minimum(m / (np.percentile(m, 93) + 1e-3), 1)
+    if wat is not None:
+        # Alleen randen op en langs gebouwen tellen; de rand van gebouw naar lucht telt extra.
+        w_ = cv2.resize(wat, (B, H), interpolation=cv2.INTER_NEAREST)
+        huis = np.isin(w_, GEVEL).astype(np.uint8)
+        lucht = (w_ == 10).astype(np.uint8)
+        bij = cv2.dilate(huis, np.ones((7, 7)))
+        rand = cv2.GaussianBlur((huis * 255).astype(np.uint8), (0, 0), 2).astype(np.float32)
+        rx, ry = cv2.Sobel(rand, cv2.CV_32F, 1, 0), cv2.Sobel(rand, cv2.CV_32F, 0, 1)
+        dak = (cv2.dilate(lucht, np.ones((9, 9))) > 0) & (bij > 0)
+        m = m * np.where(bij > 0, 0.6, 0.05)
+        m = np.where(dak, np.maximum(m, np.minimum(np.hypot(rx, ry) / 120, 1) * 1.6), m)
+        gx, gy = np.where(dak, rx, gx), np.where(dak, ry, gy)
     hoek = np.arctan2(gy, gx) * 2
     # Vier richtingskanalen (dubbele hoek), zodat een goot niet op een boomstam vastklikt.
     kan = [(m * np.clip(np.cos(hoek - c), 0, 1)) for c in np.arange(4) * np.pi / 2]
@@ -179,11 +192,41 @@ def kies_beelden(stad, fotos, aantal=8):
     return uit
 
 
+def vul(beeld_, gat, vorm):
+    """Vult wat achter een heg of auto zat met kale gevel van dezelfde muur."""
+    h, b = gat.shape
+    ph, pb = min(12, h // 4), min(22, b // 3)
+    f = beeld_.astype(np.float32)
+    goed = ~gat & vorm
+    if goed.sum() < 200:
+        return beeld_
+    med = np.median(f[goed], 0)
+    af = np.abs(f - med).sum(-1)
+    af[~goed] = 900
+    som = cv2.boxFilter(af, -1, (pb, ph), anchor=(0, 0), borderType=cv2.BORDER_CONSTANT)[:h - ph, :b - pb]
+    y, x = np.unravel_index(np.argmin(som), som.shape)
+    lap = f[y:y + ph, x:x + pb]
+    lap = np.clip(lap - cv2.GaussianBlur(lap, (0, 0), 3), -14, 14) + np.median(lap, (0, 1))  # alleen de voegen, geen vlekken
+    dubbel = np.vstack([np.hstack([lap, lap[:, ::-1]]), np.hstack([lap[::-1], lap[::-1, ::-1]])])
+    vlak = np.tile(dubbel, (h // (2 * ph) + 1, b // (2 * pb) + 1, 1))[:h, :b]
+    # Rafels langs de uitsnede horen nog bij de auto of heg.
+    gat = cv2.dilate(gat.astype(np.uint8), np.ones((5, 5))) > 0
+    klein = cv2.inpaint(beeld_, gat.astype(np.uint8), 4, cv2.INPAINT_TELEA).astype(np.float32)
+    # Smalle gaten (lantaarnpaal) gewoon dichttrekken, brede vullen met steen.
+    diep = cv2.distanceTransform(gat.astype(np.uint8), cv2.DIST_L2, 5)
+    w = np.clip((diep - 4) / 6, 0, 1)[..., None]
+    return np.clip(np.where(gat[..., None], klein * (1 - w) + vlak * w, f), 0, 255).astype(np.uint8)
+
+
 def gevelbeeld(m, standen, haal):
     """Recht gevelbeeld uit meerdere foto's; None als er te weinig te zien is."""
     b, h = int(round((m["u1"] - m["u0"]) / PX)), int(round((m["z1"] - m["z0"]) / PX))
     U, Z = np.meshgrid(m["u0"] + (np.arange(b) + 0.5) * PX, m["z1"] - (np.arange(h) + 0.5) * PX)
     X, Y = m["lang"][0] * U + m["n"][0] * m["diep"], m["lang"][1] * U + m["n"][1] * m["diep"]
+    s = np.column_stack([m["r"][:, :2] @ m["lang"] - m["u0"], m["z1"] - m["r"][:, 2]]) / PX
+    vorm = np.zeros((h, b), np.uint8)
+    cv2.fillPoly(vorm, [s.round().astype(np.int32)], 1)
+    vorm = vorm > 0
     beelden, sift = [], cv2.SIFT_create(1500, contrastThreshold=0.02)
     for waarde, d, (p, grond) in standen:
         foto = haal(d["id"])
@@ -191,7 +234,12 @@ def gevelbeeld(m, standen, haal):
         H, B = foto.shape[:2]
         k = cv2.remap(foto, (u * B).astype(np.float32), (v * H).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
         ok = (u > 0.002) & (u < 0.998) & (v > 0.002) & (v < 0.998)
-        if ok.mean() < 0.3:
+        w_ = cv2.remap(G["soort"](d["id"]), (u * G["soort"](d["id"]).shape[1]).astype(np.float32), (v * G["soort"](d["id"]).shape[0]).astype(np.float32), cv2.INTER_NEAREST, borderValue=255)
+        # Lucht op de plek van een muur: dan klopt de stand of de muur niet.
+        if ((w_ == 10) & vorm).sum() > 0.07 * max(1, (ok & vorm).sum()):
+            continue
+        ok &= cv2.dilate((~np.isin(w_, GEVEL)).astype(np.uint8), np.ones((7, 7))) == 0
+        if (ok & vorm).sum() < 0.3 * vorm.sum():
             continue
         g = cv2.createCLAHE(3, (4, 4)).apply(cv2.cvtColor(k, cv2.COLOR_BGR2GRAY))
         kp, ds = sift.detectAndCompute(g, cv2.erode(ok.astype(np.uint8), np.ones((9, 9))) * 255)
@@ -241,7 +289,7 @@ def gevelbeeld(m, standen, haal):
         return None
     K = np.stack([np.where(o[..., None], k, np.nan) for k, o in lagen])
     n = np.sum([o for _, o in lagen], 0)
-    if (n > 0).mean() < 0.8:
+    if ((n > 0) & vorm).sum() < 0.6 * vorm.sum():
         return None
     ruis = 1.0
     if len(lagen) > 2:
@@ -262,7 +310,7 @@ def gevelbeeld(m, standen, haal):
     gat = np.isnan(uit).any(-1)
     uit = np.clip(np.nan_to_num(uit), 0, 255).astype(np.uint8)
     if gat.any():
-        uit = cv2.inpaint(uit, gat.astype(np.uint8), 5, cv2.INPAINT_TELEA)
+        uit = vul(uit, gat, vorm)
     f = uit.astype(np.float32)
     som = f.sum(-1) + 1
     groen = ((2 * f[..., 1] - f[..., 0] - f[..., 2]) / som > 0.09).mean()
@@ -273,12 +321,12 @@ def gevelbeeld(m, standen, haal):
 
 
 # --- alles -------------------------------------------------------------------------
-G = {}
+G = {"soort": soort}
 
 
 def _stand(i):
     try:
-        r = klik_vast(G["stad"], G["foto"][i], beeld(i))
+        r = klik_vast(G["stad"], G["foto"][i], beeld(i), soort(i))
         return i, None if r is None else [r[0].tolist(), r[1], r[2], r[3]]
     except Exception as fout:
         return i, None
@@ -292,7 +340,7 @@ def _muur(k):
     except Exception as fout:
         print("muur", k, fout)
         return k, None
-    if o is None or o[1] < 3 or o[2] > 0.3 or o[3] > 0.18:
+    if o is None or o[1] < 2 or o[2] > 0.3 or (o[1] > 2 and o[3] > 0.18):
         return k, None
     return k, o[0]
 
@@ -308,10 +356,14 @@ def main():
     G["foto"] = {d["id"]: d for d in fotos}
     G["muren"] = kies_beelden(G["stad"], fotos)
     ids = sorted({i for _, g in G["muren"] for _, i in g})
-    pad = RAW / "straatfoto" / "standen.json"
+    pad = RAW / "straatfoto" / "standen2.json"
     G["stand"] = json.loads(pad.read_text()) if pad.exists() else {}
     rest = [i for i in ids if i not in G["stand"]]
     print(len(G["muren"]), "muren,", len(ids), "foto's, nog te plaatsen", len(rest), flush=True)
+    for n, i in enumerate(ids, 1):
+        soort(i)
+        if n % 500 == 0:
+            print("herkend", n, flush=True)
     cv2.setNumThreads(1)
     with get_context("fork").Pool(4) as pool:
         for n, (i, r) in enumerate(pool.imap_unordered(_stand, rest, 8), 1):

@@ -88,3 +88,26 @@ def projecteer(d, x, y, dz, schuif=(0, 0, 0), draai=0.0):
     # Ver buiten beeld slaat de lensformule om; daar hoort niets te landen.
     buiten = (Q[..., 2] < 0.3) | (r2 > 3)
     return np.where(buiten, -9, p * s / w + 0.5), np.where(buiten, -9, q * s / h + 0.5), Q[..., 2]
+
+
+MODEL = "https://huggingface.co/Xenova/segformer-b0-finetuned-cityscapes-1024-1024/resolve/main/onnx/model.onnx"
+_net = {}
+
+
+def soort(i):
+    """Wat staat waar op de foto: klassen van Cityscapes (2 gebouw, 3 muur, 8 groen, 10 lucht, 13 auto, ...)."""
+    pad = MAP / f"{i}_soort.png"
+    if not pad.exists():
+        import onnxruntime as ort
+        if not _net:
+            m = MAP / "segformer-b0.onnx"
+            if not m.exists():
+                m.write_bytes(urllib.request.urlopen(MODEL, timeout=300).read())
+            _net["s"] = ort.InferenceSession(str(m), providers=["CPUExecutionProvider"])
+        f = beeld(i)
+        q = cv2.resize(f, (1024, int(round(1024 * f.shape[0] / f.shape[1] / 32)) * 32), interpolation=cv2.INTER_AREA)
+        x = ((q[..., ::-1] / 255.0 - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]).transpose(2, 0, 1)[None].astype(np.float32)
+        o = _net["s"].run(None, {_net["s"].get_inputs()[0].name: x})[0][0].transpose(1, 2, 0)
+        o = np.dstack([cv2.resize(o[..., k:k + 4], (q.shape[1] // 2, q.shape[0] // 2), interpolation=cv2.INTER_LINEAR) for k in range(0, 19, 4)])
+        cv2.imwrite(str(pad), o.argmax(-1).astype(np.uint8))
+    return cv2.imread(str(pad), cv2.IMREAD_GRAYSCALE)
