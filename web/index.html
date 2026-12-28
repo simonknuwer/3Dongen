@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>3Dongen</title>
+<meta name="claude:search" content="Een rijdbare 3D-wereld van de gemeente Dongen uit open data. Je rijdt, fietst, wandelt of vliegt door echte straten, met verkeer naar het uur van de dag en bussen volgens de dienstregeling. Ziet eruit als een spel met een blauw straatnaambord, een kaartje en een snelheidsmeter. Ook te noemen: rijsimulator, digital twin, 3D-kaart.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="stijl.css">
+</head>
+<body>
+<canvas id="beeld" aria-label="3D-beeld van Dongen"></canvas>
+
+<div id="laden"><div>
+  <h1>3Dongen</h1>
+  <p id="laadtekst">Dongen wordt opgebouwd…</p>
+  <div class="balk"><i id="laadbalk"></i></div>
+</div></div>
+
+<div id="hud" hidden>
+  <div id="links"><div id="straat"><b id="straatnaam">Dongen</b><span id="druk"></span></div>
+  <div id="limiet" aria-label="Maximumsnelheid"></div></div>
+
+  <nav id="knoppen">
+    <button id="k-tijd" aria-expanded="false"><b id="klok">00:00</b><span id="datum"></span></button>
+    <button id="k-zoek" aria-expanded="false">Zoek adres</button>
+    <button id="k-bus" aria-expanded="false">Bussen</button>
+    <button id="k-camera">Camera</button>
+    <button id="k-hulp" aria-expanded="false">Uitleg</button>
+  </nav>
+
+  <section class="paneel" id="p-tijd" hidden>
+    <h2>Tijd en weer</h2>
+    <label class="schakel"><input type="checkbox" id="live" checked> Loopt gelijk met de echte klok</label>
+    <label>Tijd <output id="uurtekst"></output><input type="range" id="uur" min="0" max="1439" step="5"></label>
+    <label>Datum<input type="date" id="dag"></label>
+    <div class="keus" id="tempo" role="group" aria-label="Snelheid van de tijd"></div>
+    <div class="keus" id="weer" role="group" aria-label="Weer"></div>
+    <label>Verkeersdrukte <output id="drukte-tekst">100%</output><input type="range" id="drukte" min="0" max="300" step="10" value="100"></label>
+    <p id="telling"></p>
+  </section>
+
+  <section class="paneel" id="p-zoek" hidden>
+    <h2>Waarheen?</h2>
+    <input type="search" id="zoek" placeholder="Straat en huisnummer" autocomplete="off" aria-label="Straat en huisnummer">
+    <ul id="treffers"></ul>
+  </section>
+
+  <section class="paneel" id="p-bus" hidden>
+    <h2>Nu onderweg</h2>
+    <ul id="buslijst"></ul>
+    <h2 id="haltenaam">Halte</h2>
+    <table id="vertrek"></table>
+  </section>
+
+  <section class="paneel" id="p-hulp" hidden>
+    <h2>Zo werkt het</h2>
+    <dl id="toetsen"></dl>
+    <p>Klik op een pand voor adres en bouwjaar.</p>
+    <p class="klein">Bronnen: BGT, BAG, AHN en luchtfoto via PDOK (CC0 en CC BY 4.0), 3DBAG © tudelft3d en 3DGI (CC BY 4.0), verkeersborden NDW, dienstregeling OVapi/NDOV, wegennet © OpenStreetMap-bijdragers (ODbL). Autodrukte is een schatting per wegtype; bussen rijden volgens de dienstregeling.</p>
+  </section>
+
+  <section class="paneel" id="p-garage" hidden>
+    <h2 id="garagetitel">Garage</h2>
+    <ul id="garage"></ul>
+    <div id="lak" role="group" aria-label="Kleur"></div>
+  </section>
+
+  <div id="pand" hidden><button id="pand-dicht" aria-label="Sluiten">×</button><b id="pand-adres"></b><dl id="pand-feiten"></dl></div>
+  <div id="melding" role="status"></div>
+
+  <div id="snelheid"><b id="kmh">0</b><span>km/u</span><small id="extra"></small></div>
+  <div id="modi" role="group" aria-label="Hoe ga je?"></div>
+  <canvas id="kaart" width="360" height="360" aria-label="Kaartje"></canvas>
+
+  <div id="stick" hidden><i></i></div>
+  <div id="tast" hidden><button data-t="ren">Harder</button><button data-t="hand">Rem</button></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
