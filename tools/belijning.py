@@ -386,13 +386,23 @@ def onderbroken(V, uit, breedte):
     with Pool(4) as pool:
         verlengd = pool.starmap(volg_rij, werk, chunksize=20)
     n = 0
-    for p, (_, streep, echt) in zip(verlengd, werk):
+    # De best gemeten rij gaat voor; een andere rij mag er niet nog eens overheen worden getrokken.
+    gelegd = list(V.stroken)
+    for p, (_, streep, echt) in sorted(zip(verlengd, werk), key=lambda q: -len(q[1][0])):
         u0, u1 = p[0] - p[1], p[-1] - p[-2]
         lang = np.vstack([p[0] + u0 / np.hypot(*u0) * streep / 2, p, p[-1] + u1 / np.hypot(*u1) * streep / 2])
         lijn = glad(lang, 5)
         s = np.array([LineString(lijn).project(Point(q)) for q in p]) - streep / 2
         fase = np.angle(np.exp(2j * np.pi * s / echt).mean()) / 2 / np.pi * echt
-        uit += streepjes(lijn, streep, echt - streep, breedte(p.mean(0)), fase + streep)
+        heel = LineString(lijn)
+        buren = [g.buffer(0.35) for g in gelegd if g.distance(heel) < 0.35]
+        rest = shapely.difference(heel, shapely.union_all(buren)) if buren else heel
+        for stuk in shapely.get_parts(shapely.line_merge(rest) if rest.geom_type == "MultiLineString" else rest):
+            if stuk.length < streep * 0.8 or buren and stuk.length < 2 * echt:
+                continue
+            begin = heel.project(Point(stuk.coords[0]))
+            uit += streepjes(np.asarray(stuk.coords), streep, echt - streep, breedte(p.mean(0)), fase + streep - begin)
+        gelegd.append(heel)
         n += 1
         # Wat er nog aan ruis op dezelfde lijn ligt, hoort er niet bij.
         V.lijnen.append(LineString(lijn))
@@ -642,7 +652,7 @@ def schoon(fotowit, stroken, rijlijnen, fietspaden):
         return MATEN["lengte_kom"]
 
     V = Vlekken([g for g in fotowit if g.area > 0.03 and g.is_valid])
-    V.lijnen, V.log = [], []
+    V.lijnen, V.log, V.stroken = [], [], [q for _, q in stroken]
     if stroken:  # de streep van een fietsstrook wordt apart gelegd
         s = shapely.STRtree([q for _, q in stroken])
         i, _ = s.query(shapely.points(V.P), predicate="dwithin", distance=0.45)
