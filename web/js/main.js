@@ -239,6 +239,7 @@ function lus(t) {
     stand(.05, 'Kaartvakken en luchtfoto halen…');
     const [n, o, a, c] = await Promise.all([laad('data/net.json'), laad('data/ov.json'), laad('data/adressen.json'), laad('verkeer.json'), wereld.begin(f => stand(.05 + f)), gevels.begin(scene)]);
     await huizen.begin(scene, wereld.boom.loof);
+    $('makers').textContent = (gevels.makers || []).join(', ');
     stand(.45, 'Verkeer en bussen op pad sturen…');
     net = new Net(n); adressen = a; verkeer = new Verkeer(scene, wereld, net, c); ov = new OV(scene, wereld, net, o); speler.opWeg = opWeg; speler.verkeer = (...a) => verkeer.botsing(...a); verkeer.bussen = () => [...ov.bussen.values()].filter(b => b.v != null); speler.neer = () => melding('Dat ging niet goed. Je hangt alweer in de lucht.');
     const img = new Image(); img.src = 'data/luchtfoto.jpg'; img.decode().then(() => kaartbeeld = img, () => {});

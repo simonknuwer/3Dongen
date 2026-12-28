@@ -268,7 +268,7 @@ def gevelbeeld(m, standen, haal):
     groen = ((2 * f[..., 1] - f[..., 0] - f[..., 2]) / som > 0.09).mean()
     # Schaduwkanten ophalen: in de wereld zorgt de zon zelf voor licht en donker.
     licht = np.median(som) / 3
-    f = f * np.clip(118 / licht, 0.75, 2.4)
+    f = f * np.clip((112 / licht) ** 0.7, 1, 2)  # alleen ophalen: wit stucwerk moet wit blijven
     return np.clip(f, 0, 255).astype(np.uint8), len(lagen), float(groen), ruis
 
 
