@@ -46,4 +46,4 @@ Opnieuw bouwen hoeft daarvoor niet.
 - Wegen en borden: © OpenStreetMap-bijdragers (ODbL)
 - Wegkenmerken (WKD): Rijkswaterstaat
 - Dienstregeling: OVapi / NDOV
-- Three.js: MIT, zie `web/vendor/LICENSE-three`
+- Three.js: MIT, zie `web/vendor/LICENSE-three.txt`
